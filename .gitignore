@@ -3,6 +3,7 @@
 __pycache__/
 api/__pycache__/
 api/uploads/
+docs/
 LLM_MANIFESTO.md
 
 # dev.sh live logs
