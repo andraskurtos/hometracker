@@ -1,11 +1,12 @@
-from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
+from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException
 import psycopg2
 from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel
 from typing import List, Optional
 from uuid import UUID
 from routers.auth import get_current_user_id
-from config import DB_CONFIG, logger
+from config import DB_CONFIG, logger, get_public_models, get_model_config
+from ocr import EmptyOCRError, MissingOCRLanguageError, OCRError
 from receipt_reader import ReceiptReader as reader
 from routers.push import send_push_to_user, get_user_display_info
 
@@ -32,22 +33,48 @@ class ReceiptItemUpdate(BaseModel):
 
 ReceiptItemUpdate.model_rebuild()
 
+@router.get("/models")
+def list_receipt_models(user_id: str = Depends(get_current_user_id)):
+    """Returns server-configured receipt parsing models and capabilities."""
+    return {
+        "status": "success",
+        "data": get_public_models(),
+    }
+
+
 @router.post("/parse")
 async def parse_receipt(
                         household_id: str,
                         file: UploadFile = File(...),
+                        model_id: str = Form("gemini"),
+                        multimodal: bool = Form(True),
                         user_id: str=Depends(get_current_user_id)
                         ):
     
-    if not file.content_type.startswith("image/"):
+    if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="File must be an image.")
+
+    model_config = get_model_config(model_id)
+    if model_config is None:
+        raise HTTPException(status_code=400, detail=f"Unknown model '{model_id}'.")
+    if not model_config.get("configured", False):
+        raise HTTPException(status_code=400, detail=f"Model '{model_id}' is not configured on the server.")
+    if multimodal and not model_config.get("supports_multimodal", False):
+        raise HTTPException(status_code=400, detail=f"Model '{model_id}' does not support multimodal parsing.")
 
     conn = None
     cur = None
     try:
-        logger.info(f"Processing receipt for household {household_id} by user {user_id}")
-        # 1. Get the JSON from Gemini
-        parsed_data = reader.get_receipt_data(file.file)
+        logger.info(
+            f"Processing receipt for household {household_id} by user {user_id} "
+            f"(model={model_id}, multimodal={multimodal})"
+        )
+        # 1. Parse receipt using selected model and mode (multimodal vision or OCR + LLM)
+        parsed_data, parse_meta = reader.get_receipt_data(
+            file.file,
+            model_config=model_config,
+            multimodal=multimodal,
+        )
         logger.info("request processed")
         # 2. Connect to the database
         conn = psycopg2.connect(**DB_CONFIG)
@@ -70,15 +97,35 @@ async def parse_receipt(
 
         # Step B: INSERT RECEIPT
         cur.execute("""
-            INSERT INTO receipts (store_id, total, payment_method, household_id, payee)
-            VALUES (%s, %s, %s, %s, %s)
+            INSERT INTO receipts (
+                store_id,
+                total,
+                payment_method,
+                household_id,
+                payee,
+                parse_model,
+                parse_multimodal,
+                ocr_duration_ms,
+                llm_duration_ms,
+                prompt_tokens,
+                completion_tokens,
+                ocr_raw_text
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING id;
         """, (
             store_id, 
             parsed_data["receipt"]["total_amount"], 
             parsed_data["receipt"]["payment_method"],
             household_id,
-            user_id
+            user_id,
+            parse_meta["model"],
+            parse_meta["multimodal"],
+            parse_meta["ocr_duration_ms"],
+            parse_meta["llm_duration_ms"],
+            parse_meta["prompt_tokens"],
+            parse_meta["completion_tokens"],
+            parse_meta["ocr_raw_text"],
         ))
         receipt_id = cur.fetchone()[0]
 
@@ -155,9 +202,29 @@ async def parse_receipt(
         return {
             "status": "success",
             "message": f"Saved receipt {receipt_id} to household {household_id}",
-            "data": parsed_data
+            "data": parsed_data,
+            "parse_meta": parse_meta,
         }
 
+    except HTTPException:
+        if conn:
+            conn.rollback()
+        raise
+    except EmptyOCRError as e:
+        if conn:
+            conn.rollback()
+        logger.warning(f"Empty OCR output: {e}")
+        raise HTTPException(status_code=422, detail=str(e))
+    except MissingOCRLanguageError as e:
+        if conn:
+            conn.rollback()
+        logger.error(f"Missing OCR language pack: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+    except OCRError as e:
+        if conn:
+            conn.rollback()
+        logger.error(f"OCR error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
     except Exception as e:
         if conn:
             conn.rollback()
@@ -192,6 +259,13 @@ def get_household_receipts(household_id: str, user_id: str = Depends(get_current
                 r.payment_method, 
                 r.created_at,
                 r.payee,
+                r.parse_model,
+                r.parse_multimodal,
+                r.ocr_duration_ms,
+                r.llm_duration_ms,
+                r.prompt_tokens,
+                r.completion_tokens,
+                r.ocr_raw_text,
                 s.name as store_name
             FROM receipts r
             JOIN stores s ON r.store_id = s.id
@@ -246,6 +320,17 @@ def get_household_receipts(household_id: str, user_id: str = Depends(get_current
         final_output = []
         for receipt in receipts_data:
             r_id = receipt["receipt_id"]
+            parse_meta = None
+            if receipt["parse_model"] is not None:
+                parse_meta = {
+                    "model": receipt["parse_model"],
+                    "multimodal": receipt["parse_multimodal"],
+                    "ocr_duration_ms": receipt["ocr_duration_ms"],
+                    "llm_duration_ms": receipt["llm_duration_ms"],
+                    "prompt_tokens": receipt["prompt_tokens"],
+                    "completion_tokens": receipt["completion_tokens"],
+                    "ocr_raw_text": receipt["ocr_raw_text"],
+                }
             final_output.append({
                 "id": r_id,
                 "store": {"name": receipt["store_name"]},
@@ -253,6 +338,7 @@ def get_household_receipts(household_id: str, user_id: str = Depends(get_current
                 "payment_method": receipt["payment_method"],
                 "created_at": receipt["created_at"].isoformat(),
                 "payee": receipt["payee"],
+                "parse_meta": parse_meta,
                 "items": items_by_receipt.get(r_id, [])
             })
 
