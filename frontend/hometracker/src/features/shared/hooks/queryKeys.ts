@@ -11,5 +11,6 @@ export const queryKeys = {
   receipts: {
     all: ['receipts'] as const,
     list: () => [...queryKeys.receipts.all, 'list'] as const,
+    models: () => [...queryKeys.receipts.all, 'models'] as const,
   },
 };

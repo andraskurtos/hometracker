@@ -159,7 +159,28 @@
     "upload": {
       "title": "Receipt Parsing",
       "subtitle": "Upload an image of a receipt to parse it with AI",
-      "selectFile": "Choose your image"
+      "selectFile": "Choose your image",
+      "modelLabel": "Model",
+      "multimodalLabel": "Multimodal",
+      "visionHint": "Sends the receipt image directly to the model.",
+      "ocrHint": "Extracts text locally with Tesseract OCR first, then parses with the LLM.",
+      "notConfigured": "(not configured)"
+    },
+    "parseMeta": {
+      "visionBadge": "Vision",
+      "ocrBadge": "OCR",
+      "detailsTitle": "Parse Details",
+      "model": "Model",
+      "mode": "Mode",
+      "modeMultimodal": "Multimodal (Vision)",
+      "modeOcr": "OCR + LLM",
+      "ocrTime": "OCR Time",
+      "llmTime": "LLM Time",
+      "totalTime": "Total Time",
+      "tokens": "Tokens (in / out)",
+      "rawOcrText": "Raw OCR Text",
+      "copy": "Copy",
+      "copied": "Copied"
     },
     "headers": {
       "name": "Name",

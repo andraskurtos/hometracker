@@ -165,7 +165,28 @@
     "upload": {
       "title": "Blokk Szkennelése",
       "subtitle": "Töltsön fel egy képet a blokkról az AI szkenneléshez!",
-      "selectFile": "Válassza ki a képet"
+      "selectFile": "Válassza ki a képet",
+      "modelLabel": "Modell",
+      "multimodalLabel": "Multimodális",
+      "visionHint": "A blokk képét közvetlenül a modellnek küldi el.",
+      "ocrHint": "Először helyi Tesseract OCR-rel kinyeri a szöveget, majd az LLM elemzi.",
+      "notConfigured": "(nincs beállítva)"
+    },
+    "parseMeta": {
+      "visionBadge": "Vision",
+      "ocrBadge": "OCR",
+      "detailsTitle": "Feldolgozás részletei",
+      "model": "Modell",
+      "mode": "Mód",
+      "modeMultimodal": "Multimodális (Vision)",
+      "modeOcr": "OCR + LLM",
+      "ocrTime": "OCR idő",
+      "llmTime": "LLM idő",
+      "totalTime": "Összes idő",
+      "tokens": "Tokenek (be / ki)",
+      "rawOcrText": "Nyers OCR szöveg",
+      "copy": "Másolás",
+      "copied": "Másolva"
     },
     "debts": {
       "summary": "Tartozások összesítése",
