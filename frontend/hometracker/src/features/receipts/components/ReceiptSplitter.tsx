@@ -452,7 +452,19 @@ const ParseDetailsPanel = ({ parseMeta }: { parseMeta: UIParseMeta }) => {
   const handleCopy = async () => {
     if (!parseMeta.ocrRawText) return;
     try {
-      await navigator.clipboard.writeText(parseMeta.ocrRawText);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(parseMeta.ocrRawText);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = parseMeta.ocrRawText;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
