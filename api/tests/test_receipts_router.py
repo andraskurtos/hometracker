@@ -190,6 +190,27 @@ class TestReceiptsRouter(unittest.TestCase):
         self.assertFalse(data[0]["parse_meta"]["multimodal"])
         self.assertIsNone(data[1]["parse_meta"])
 
+    @patch("routers.receipts.psycopg2.connect")
+    def test_delete_receipt_casts_uuid_array(self, mock_connect):
+        mock_conn = MagicMock()
+        mock_cur = MagicMock()
+        mock_conn.cursor.return_value = mock_cur
+        mock_cur.fetchone.side_effect = [
+            {"payee": "user-1", "household_id": "hh-1"},
+            {"?column?": 1},
+        ]
+        mock_cur.fetchall.return_value = [{"id": "00000000-0000-0000-0000-000000000001"}]
+        mock_connect.return_value = mock_conn
+
+        resp = client.delete("/api/receipts/e2e1aa6c-2030-4415-be6b-0c50633d4f5a")
+        self.assertEqual(resp.status_code, 200)
+
+        owner_delete_sqls = [
+            c.args[0] for c in mock_cur.execute.call_args_list if "DELETE FROM item_owners" in c.args[0]
+        ]
+        self.assertEqual(len(owner_delete_sqls), 1)
+        self.assertIn("::uuid[]", owner_delete_sqls[0])
+
 
 if __name__ == "__main__":
     unittest.main()

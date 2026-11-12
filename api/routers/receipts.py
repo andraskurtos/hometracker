@@ -228,7 +228,7 @@ async def parse_receipt(
     except Exception as e:
         if conn:
             conn.rollback()
-            logger.error(f"Error parsing receipt: {e}")
+        logger.error(f"Error parsing receipt: {e}")
         raise HTTPException(status_code=500, detail=str(e))
     finally:
         if conn:
@@ -739,7 +739,7 @@ def delete_receipt(
         ri_ids = [row['id'] for row in cur.fetchall()]
         
         if ri_ids:
-            cur.execute("DELETE FROM item_owners WHERE receipt_item_id = ANY(%s)", (ri_ids,))
+            cur.execute("DELETE FROM item_owners WHERE receipt_item_id = ANY(%s::uuid[])", (ri_ids,))
             cur.execute("DELETE FROM receipt_items WHERE receipt_id = %s", (receipt_id,))
             
         cur.execute("DELETE FROM receipts WHERE id = %s", (receipt_id,))
