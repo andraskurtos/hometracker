@@ -590,11 +590,8 @@ def update_receipt_item(
             if cur.fetchone()['count'] == 1:
                 cur.execute("UPDATE item_owners SET amount = %s WHERE receipt_item_id = %s", (new_total, receipt_item_id))
 
-        # 7. Update receipt total if item total changed
-        if abs(new_total - old_total) > 0.01:
-            diff = new_total - old_total
-            cur.execute("UPDATE receipts SET total = total + %s WHERE id = %s", (diff, receipt_id))
-
+        # Keep receipts.total immutable as the original scanned total so editing
+        # misparsed item prices/quantities resolves the scanned-vs-items mismatch.
         conn.commit()
         return {"status": "success", "message": "Receipt item updated successfully"}
 
