@@ -61,6 +61,38 @@ Output EXACTLY this JSON structure:
 }"""
 
 _FENCE_RE = re.compile(r"^\s*```(?:json)?\s*\n?(.*?)\n?\s*```\s*$", re.DOTALL | re.IGNORECASE)
+MISMATCH_EPSILON = 0.01
+
+
+def compute_sum_diff(parsed_data: dict) -> float:
+    """Return rounded (scanned_total - sum(quantity * price_paid))."""
+    scanned_total = float(parsed_data["receipt"]["total_amount"])
+    items_sum = sum(
+        float(item["quantity"]) * float(item["price_paid"])
+        for item in parsed_data.get("items", [])
+    )
+    return round(scanned_total - items_sum, 2)
+
+
+def _is_valid_receipt_payload(candidate: object) -> bool:
+    if not isinstance(candidate, dict):
+        return False
+    store = candidate.get("store")
+    receipt = candidate.get("receipt")
+    items = candidate.get("items")
+    if not isinstance(store, dict) or not isinstance(store.get("name"), str):
+        return False
+    if not isinstance(receipt, dict) or receipt.get("total_amount") is None:
+        return False
+    if not isinstance(items, list):
+        return False
+    for item in items:
+        if not isinstance(item, dict):
+            return False
+        for req_key in ("receipt_name", "name", "size_type", "quantity", "price_paid"):
+            if item.get(req_key) is None:
+                return False
+    return True
 
 
 def _build_prompt(ocr_text: str | None = None) -> str:
@@ -73,6 +105,56 @@ def _build_prompt(ocr_text: str | None = None) -> str:
         "Note that OCR output may contain minor character recognition typos, spacing issues, or misaligned columns; use context to decipher product names, quantities, and prices accurately."
     )
     return f"{intro}\n{SHARED_EXTRACTION_RULES}\n\n<ocr_text>\n{ocr_text}\n</ocr_text>"
+
+
+def _build_validation_prompt(
+    initial_data: dict,
+    initial_diff: float,
+    ocr_text: str | None = None,
+) -> str:
+    scanned_total = float(initial_data["receipt"]["total_amount"])
+    items_sum = round(scanned_total - initial_diff, 2)
+    direction = (
+        f"missing {abs(initial_diff):.2f} (items sum is LOWER than scanned total)"
+        if initial_diff > 0
+        else f"in surplus by {abs(initial_diff):.2f} (items sum is HIGHER than scanned total)"
+    )
+
+    source_desc = (
+        "the original image of the Hungarian grocery receipt"
+        if ocr_text is None
+        else "the OCR-extracted text of the Hungarian grocery receipt below"
+    )
+    initial_json = json.dumps(initial_data, ensure_ascii=False, indent=2)
+
+    body = f"""You are an independent receipt auditor and mathematician.
+Another parser extracted the JSON below from {source_desc}, but the automatic summation check FAILED:
+- Scanned receipt total (`receipt.total_amount`): {scanned_total:.2f}
+- Sum of extracted items (`sum(quantity * price_paid)`): {items_sum:.2f}
+- Discrepancy (`total_amount - items_sum`): {initial_diff:+.2f} — the extracted items are {direction}.
+
+Your task:
+1. Carefully re-verify EVERY line against {source_desc} to find the actual cause of the discrepancy. Common causes include:
+   - Missed negative discount / coupon / Clubcard lines (either below an item or at the bottom of the receipt)
+   - Using the informative per-kg / per-unit price instead of the final line price on weighted items
+   - Misread digits, wrong quantity or multipack math (`quantity * price_paid` must equal the final post-discount line total)
+   - Missed or duplicated items, bottle deposits (DRS / betétdíj), or shopping bags
+2. **CRITICAL ANTI-CHEATING RULE:** Do NOT fabricate prices, invent discounts, or blindly overwrite `receipt.total_amount` just to force the sum to match. Only change `receipt.total_amount` if {source_desc} genuinely shows a different final total. Every correction must be grounded in the receipt.
+3. Return the full corrected JSON using the EXACT same schema as below, PLUS a top-level `"validation_notes"` string briefly explaining what error you found and fixed (or why the discrepancy remains).
+
+Initial JSON from Pass 1:
+<initial_json>
+{initial_json}
+</initial_json>
+
+Extraction rules to preserve:
+{SHARED_EXTRACTION_RULES}
+
+Include `"validation_notes": "short explanation"` at the top level of your JSON object."""
+
+    if ocr_text is not None:
+        return f"{body}\n\n<ocr_text>\n{ocr_text}\n</ocr_text>"
+    return body
 
 
 def _strip_json_fences(text: str) -> str:
@@ -97,9 +179,33 @@ def _extract_usage_tokens(response) -> tuple[int | None, int | None]:
     )
 
 
+def _build_messages(prompt: str, base64_image: str | None) -> list[dict]:
+    if base64_image is not None:
+        return [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {
+                        "type": "image_url",
+                        "image_url": {
+                            "url": f"data:image/jpeg;base64,{base64_image}"
+                        },
+                    },
+                ],
+            }
+        ]
+    return [{"role": "user", "content": prompt}]
+
+
 class ReceiptReader:
     @staticmethod
-    def get_receipt_data(image_file_object, model_config=None, multimodal: bool = True) -> tuple[dict, dict]:
+    def get_receipt_data(
+        image_file_object,
+        model_config=None,
+        multimodal: bool = True,
+        validate: bool = False,
+    ) -> tuple[dict, dict]:
         cfg = model_config if model_config is not None else get_model_config("gemini")
         if cfg is None:
             raise ValueError("No valid model configuration available.")
@@ -108,6 +214,7 @@ class ReceiptReader:
 
         ocr_raw_text: str | None = None
         ocr_duration_ms: int | None = None
+        base64_image: str | None = None
 
         if multimodal:
             if hasattr(image_file_object, "seek"):
@@ -123,42 +230,23 @@ class ReceiptReader:
             base64_image = base64.b64encode(buffered.getvalue()).decode("utf-8")
 
             prompt = _build_prompt(ocr_text=None)
-            messages = [
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": prompt},
-                        {
-                            "type": "image_url",
-                            "image_url": {
-                                "url": f"data:image/jpeg;base64,{base64_image}"
-                            },
-                        },
-                    ],
-                }
-            ]
+            messages = _build_messages(prompt, base64_image)
         else:
             ocr_raw_text, ocr_duration_ms = ocr.extract_text(image_file_object)
             prompt = _build_prompt(ocr_text=ocr_raw_text)
-            messages = [
-                {
-                    "role": "user",
-                    "content": prompt,
-                }
-            ]
+            messages = _build_messages(prompt, None)
 
-        completion_kwargs = {
+        base_completion_kwargs = {
             "model": cfg["model_name"],
             "api_key": cfg.get("api_key"),
-            "messages": messages,
             "response_format": {"type": "json_object"},
             "temperature": 0.0,
         }
         if cfg.get("api_base"):
-            completion_kwargs["api_base"] = cfg["api_base"]
+            base_completion_kwargs["api_base"] = cfg["api_base"]
 
         llm_start = time.perf_counter()
-        response = completion(**completion_kwargs)
+        response = completion(**base_completion_kwargs, messages=messages)
         llm_duration_ms = int(round((time.perf_counter() - llm_start) * 1000))
 
         prompt_tokens, completion_tokens = _extract_usage_tokens(response)
@@ -169,6 +257,52 @@ class ReceiptReader:
         except (json.JSONDecodeError, AttributeError, IndexError, TypeError) as exc:
             raise Exception(f"Parsing failed: {exc}. Response: {response}") from exc
 
+        initial_diff = compute_sum_diff(final_data)
+        final_diff = initial_diff
+        validation_ran = False
+        validation_accepted: bool | None = None
+        validation_duration_ms: int | None = None
+        validation_prompt_tokens: int | None = None
+        validation_completion_tokens: int | None = None
+        validation_notes: str | None = None
+
+        if validate and abs(initial_diff) > MISMATCH_EPSILON:
+            validation_ran = True
+            val_prompt = _build_validation_prompt(
+                initial_data=final_data,
+                initial_diff=initial_diff,
+                ocr_text=ocr_raw_text,
+            )
+            val_messages = _build_messages(val_prompt, base64_image)
+
+            val_start = time.perf_counter()
+            try:
+                val_response = completion(**base_completion_kwargs, messages=val_messages)
+                validation_duration_ms = int(round((time.perf_counter() - val_start) * 1000))
+                validation_prompt_tokens, validation_completion_tokens = _extract_usage_tokens(val_response)
+
+                val_content = val_response.choices[0].message.content
+                candidate = json.loads(_strip_json_fences(val_content))
+                raw_notes = candidate.pop("validation_notes", None) if isinstance(candidate, dict) else None
+                validation_notes = str(raw_notes).strip() if raw_notes else None
+
+                if not _is_valid_receipt_payload(candidate):
+                    validation_accepted = False
+                    if not validation_notes:
+                        validation_notes = "Validation pass returned an incomplete JSON structure; kept Pass 1."
+                else:
+                    candidate_diff = compute_sum_diff(candidate)
+                    if abs(candidate_diff) < abs(initial_diff):
+                        final_data = candidate
+                        final_diff = candidate_diff
+                        validation_accepted = True
+                    else:
+                        validation_accepted = False
+            except Exception as exc:
+                validation_duration_ms = int(round((time.perf_counter() - val_start) * 1000))
+                validation_accepted = False
+                validation_notes = f"Validation pass failed ({exc}); kept Pass 1."
+
         parse_meta = {
             "model": cfg["model_name"],
             "multimodal": bool(multimodal),
@@ -177,5 +311,14 @@ class ReceiptReader:
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
             "ocr_raw_text": ocr_raw_text,
+            "validation_enabled": bool(validate),
+            "validation_ran": validation_ran,
+            "validation_accepted": validation_accepted,
+            "validation_duration_ms": validation_duration_ms,
+            "validation_prompt_tokens": validation_prompt_tokens,
+            "validation_completion_tokens": validation_completion_tokens,
+            "validation_initial_diff": initial_diff,
+            "validation_final_diff": final_diff,
+            "validation_notes": validation_notes,
         }
         return final_data, parse_meta
