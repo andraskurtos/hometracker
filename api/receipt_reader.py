@@ -1,6 +1,7 @@
 import base64
 import io
 import json
+import math
 import re
 import time
 from PIL import Image, ImageOps
@@ -62,6 +63,12 @@ Output EXACTLY this JSON structure:
 
 _FENCE_RE = re.compile(r"^\s*```(?:json)?\s*\n?(.*?)\n?\s*```\s*$", re.DOTALL | re.IGNORECASE)
 MISMATCH_EPSILON = 0.01
+VALID_PAYMENT_METHODS = {None, "CARD", "CASH"}
+VALID_SIZE_TYPES = {"none", "volume", "weight", "pcs"}
+
+
+def _is_finite_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def compute_sum_diff(parsed_data: dict) -> float:
@@ -80,18 +87,27 @@ def _is_valid_receipt_payload(candidate: object) -> bool:
     store = candidate.get("store")
     receipt = candidate.get("receipt")
     items = candidate.get("items")
-    if not isinstance(store, dict) or not isinstance(store.get("name"), str):
+    if not isinstance(store, dict) or not isinstance(store.get("name"), str) or not store["name"].strip():
         return False
-    if not isinstance(receipt, dict) or receipt.get("total_amount") is None:
+    if not isinstance(receipt, dict):
+        return False
+    if not _is_finite_number(receipt.get("total_amount")):
+        return False
+    if "payment_method" not in receipt or receipt["payment_method"] not in VALID_PAYMENT_METHODS:
         return False
     if not isinstance(items, list):
         return False
     for item in items:
         if not isinstance(item, dict):
             return False
-        for req_key in ("receipt_name", "name", "size_type", "quantity", "price_paid"):
-            if item.get(req_key) is None:
-                return False
+        if not isinstance(item.get("receipt_name"), str) or not isinstance(item.get("name"), str):
+            return False
+        if item.get("size_type") not in VALID_SIZE_TYPES:
+            return False
+        if item.get("size") is not None and not _is_finite_number(item["size"]):
+            return False
+        if not _is_finite_number(item.get("quantity")) or not _is_finite_number(item.get("price_paid")):
+            return False
     return True
 
 

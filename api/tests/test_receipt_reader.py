@@ -305,6 +305,60 @@ class TestReceiptReader(unittest.TestCase):
         self.assertEqual(meta["validation_final_diff"], -400.0)
         self.assertIsNotNone(meta["validation_notes"])
 
+    @patch("receipt_reader.completion")
+    def test_validation_rejects_invalid_enum_or_string_numbers_in_second_pass(self, mock_completion):
+        mismatched = {
+            "store": {"name": "Spar"},
+            "receipt": {"total_amount": 1000, "payment_method": "CARD"},
+            "items": [
+                {"receipt_name": "TEJ", "name": "Tej", "size": 1.0, "size_type": "volume", "quantity": 1, "price_paid": 1400}
+            ],
+        }
+        bad_candidates = [
+            # Stringified number that would crash multiplication in routers/receipts.py
+            {
+                "store": {"name": "Spar"},
+                "receipt": {"total_amount": 1000, "payment_method": "CARD"},
+                "items": [
+                    {"receipt_name": "TEJ", "name": "Tej", "size": 1.0, "size_type": "volume", "quantity": 1, "price_paid": "1000"}
+                ],
+            },
+            # Missing payment_method key
+            {
+                "store": {"name": "Spar"},
+                "receipt": {"total_amount": 1000},
+                "items": [
+                    {"receipt_name": "TEJ", "name": "Tej", "size": 1.0, "size_type": "volume", "quantity": 1, "price_paid": 1000}
+                ],
+            },
+            # Invalid Postgres size_enum value
+            {
+                "store": {"name": "Spar"},
+                "receipt": {"total_amount": 1000, "payment_method": "CARD"},
+                "items": [
+                    {"receipt_name": "TEJ", "name": "Tej", "size": 1.0, "size_type": "liters", "quantity": 1, "price_paid": 1000}
+                ],
+            },
+        ]
+        cfg = {
+            "id": "gemini",
+            "model_name": "gemini/gemini-2.5-flash",
+            "api_key": "gem-key",
+            "api_base": None,
+            "supports_multimodal": True,
+        }
+
+        for candidate in bad_candidates:
+            mock_completion.side_effect = [
+                _fake_response(json.dumps(mismatched), 200, 80),
+                _fake_response(json.dumps(candidate), 250, 90),
+            ]
+            data, meta = ReceiptReader.get_receipt_data(_fake_image(), model_config=cfg, multimodal=True, validate=True)
+            self.assertEqual(data["items"][0]["price_paid"], 1400)
+            self.assertTrue(meta["validation_ran"])
+            self.assertFalse(meta["validation_accepted"])
+            self.assertEqual(meta["validation_final_diff"], -400.0)
+
 
 if __name__ == "__main__":
     unittest.main()
