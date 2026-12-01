@@ -5,9 +5,10 @@ import math
 import re
 import time
 from PIL import Image, ImageOps
+import litellm
 from litellm import completion
 
-from config import get_model_config
+from config import get_model_config, logger
 import ocr
 
 SHARED_EXTRACTION_RULES = """Your task is to accurately extract the purchase data, perform necessary unit conversions, and return it STRICTLY as a JSON object.
@@ -65,6 +66,50 @@ _FENCE_RE = re.compile(r"^\s*```(?:json)?\s*\n?(.*?)\n?\s*```\s*$", re.DOTALL | 
 MISMATCH_EPSILON = 0.01
 VALID_PAYMENT_METHODS = {None, "CARD", "CASH"}
 VALID_SIZE_TYPES = {"none", "volume", "weight", "pcs"}
+MAX_COMPLETION_ATTEMPTS = 4
+RETRY_BASE_DELAY_SECONDS = 1.5
+_TRANSIENT_LLM_ERRORS = (
+    litellm.ServiceUnavailableError,
+    litellm.RateLimitError,
+    litellm.APIConnectionError,
+    litellm.Timeout,
+    litellm.InternalServerError,
+)
+
+
+def _is_transient_error(exc: Exception) -> bool:
+    if isinstance(exc, _TRANSIENT_LLM_ERRORS):
+        return True
+    status_code = getattr(exc, "status_code", None)
+    return status_code in (429, 500, 502, 503, 504)
+
+
+def _call_completion_with_retry(
+    stage: str,
+    completion_kwargs: dict,
+    messages: list[dict],
+    max_attempts: int = MAX_COMPLETION_ATTEMPTS,
+    base_delay_s: float = RETRY_BASE_DELAY_SECONDS,
+):
+    model = completion_kwargs.get("model")
+    for attempt in range(1, max_attempts + 1):
+        logger.info(f"[{stage}] Calling {model} (attempt {attempt}/{max_attempts})")
+        try:
+            return completion(**completion_kwargs, messages=messages)
+        except Exception as exc:
+            is_retryable = _is_transient_error(exc)
+            if not is_retryable or attempt >= max_attempts:
+                logger.warning(
+                    f"[{stage}] Failed on attempt {attempt}/{max_attempts} "
+                    f"({type(exc).__name__}): {exc}"
+                )
+                raise
+            delay = base_delay_s * (2 ** (attempt - 1))
+            logger.warning(
+                f"[{stage}] Transient error on attempt {attempt}/{max_attempts} "
+                f"({type(exc).__name__}: {exc}) — retrying in {delay:.1f}s..."
+            )
+            time.sleep(delay)
 
 
 def _is_finite_number(value: object) -> bool:
@@ -156,17 +201,12 @@ Your task:
    - Misread digits, wrong quantity or multipack math (`quantity * price_paid` must equal the final post-discount line total)
    - Missed or duplicated items, bottle deposits (DRS / betétdíj), or shopping bags
 2. **CRITICAL ANTI-CHEATING RULE:** Do NOT fabricate prices, invent discounts, or blindly overwrite `receipt.total_amount` just to force the sum to match. Only change `receipt.total_amount` if {source_desc} genuinely shows a different final total. Every correction must be grounded in the receipt.
-3. Return the full corrected JSON using the EXACT same schema as below, PLUS a top-level `"validation_notes"` string briefly explaining what error you found and fixed (or why the discrepancy remains).
+3. Return STRICTLY a JSON object with the exact same schema (`store.name`, `receipt.total_amount`, `receipt.payment_method` in `"CARD"|"CASH"|null`, `items[]` with `receipt_name`, `name`, `size` in kg/L or null, `size_type` in `"none"|"volume"|"weight"|"pcs"`, `quantity`, `price_paid` as post-discount unit price), PLUS a top-level `"validation_notes"` string briefly explaining what error you found and fixed (or why the discrepancy remains).
 
 Initial JSON from Pass 1:
 <initial_json>
 {initial_json}
-</initial_json>
-
-Extraction rules to preserve:
-{SHARED_EXTRACTION_RULES}
-
-Include `"validation_notes": "short explanation"` at the top level of your JSON object."""
+</initial_json>"""
 
     if ocr_text is not None:
         return f"{body}\n\n<ocr_text>\n{ocr_text}\n</ocr_text>"
@@ -262,7 +302,7 @@ class ReceiptReader:
             base_completion_kwargs["api_base"] = cfg["api_base"]
 
         llm_start = time.perf_counter()
-        response = completion(**base_completion_kwargs, messages=messages)
+        response = _call_completion_with_retry("pass-1", base_completion_kwargs, messages)
         llm_duration_ms = int(round((time.perf_counter() - llm_start) * 1000))
 
         prompt_tokens, completion_tokens = _extract_usage_tokens(response)
@@ -274,6 +314,10 @@ class ReceiptReader:
             raise Exception(f"Parsing failed: {exc}. Response: {response}") from exc
 
         initial_diff = compute_sum_diff(final_data)
+        logger.info(
+            f"[pass-1] Done in {llm_duration_ms}ms "
+            f"(tokens={prompt_tokens}/{completion_tokens}, diff={initial_diff:+.2f})"
+        )
         final_diff = initial_diff
         validation_ran = False
         validation_accepted: bool | None = None
@@ -284,6 +328,9 @@ class ReceiptReader:
 
         if validate and abs(initial_diff) > MISMATCH_EPSILON:
             validation_ran = True
+            logger.info(
+                f"[pass-2] Mismatch detected (diff={initial_diff:+.2f}); starting validation pass"
+            )
             val_prompt = _build_validation_prompt(
                 initial_data=final_data,
                 initial_diff=initial_diff,
@@ -293,31 +340,43 @@ class ReceiptReader:
 
             val_start = time.perf_counter()
             try:
-                val_response = completion(**base_completion_kwargs, messages=val_messages)
+                val_response = _call_completion_with_retry("pass-2", base_completion_kwargs, val_messages)
                 validation_duration_ms = int(round((time.perf_counter() - val_start) * 1000))
                 validation_prompt_tokens, validation_completion_tokens = _extract_usage_tokens(val_response)
 
                 val_content = val_response.choices[0].message.content
                 candidate = json.loads(_strip_json_fences(val_content))
                 raw_notes = candidate.pop("validation_notes", None) if isinstance(candidate, dict) else None
-                validation_notes = str(raw_notes).strip() if raw_notes else None
+                validation_notes = (str(raw_notes).strip() or None) if raw_notes is not None else None
 
                 if not _is_valid_receipt_payload(candidate):
                     validation_accepted = False
                     if not validation_notes:
                         validation_notes = "Validation pass returned an incomplete JSON structure; kept Pass 1."
+                    logger.warning(f"[pass-2] Rejected invalid payload in {validation_duration_ms}ms; kept Pass 1")
                 else:
                     candidate_diff = compute_sum_diff(candidate)
                     if abs(candidate_diff) < abs(initial_diff):
                         final_data = candidate
                         final_diff = candidate_diff
                         validation_accepted = True
+                        logger.info(
+                            f"[pass-2] Accepted repair in {validation_duration_ms}ms "
+                            f"(diff {initial_diff:+.2f} -> {final_diff:+.2f}): {validation_notes}"
+                        )
                     else:
                         validation_accepted = False
+                        logger.info(
+                            f"[pass-2] Rejected non-improving result in {validation_duration_ms}ms "
+                            f"(candidate_diff={candidate_diff:+.2f} vs initial_diff={initial_diff:+.2f}): {validation_notes}"
+                        )
             except Exception as exc:
                 validation_duration_ms = int(round((time.perf_counter() - val_start) * 1000))
                 validation_accepted = False
                 validation_notes = f"Validation pass failed ({exc}); kept Pass 1."
+                logger.warning(f"[pass-2] Aborted after {validation_duration_ms}ms; kept Pass 1")
+        elif validate:
+            logger.info("[pass-2] Skipped (Pass 1 sum matches scanned total)")
 
         parse_meta = {
             "model": cfg["model_name"],
