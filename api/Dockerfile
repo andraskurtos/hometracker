@@ -5,9 +5,9 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# libpq is the runtime library psycopg2 links against.
+# libpq is the runtime library psycopg2 links against; tesseract + hun pack power non-multimodal OCR.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libpq5 \
+    && apt-get install -y --no-install-recommends libpq5 tesseract-ocr tesseract-ocr-hun \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt ./

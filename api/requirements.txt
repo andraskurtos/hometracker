@@ -109,9 +109,13 @@ multidict==6.7.1
 openai==2.30.0
     # via litellm
 packaging==26.1
-    # via huggingface-hub
+    # via
+    #   huggingface-hub
+    #   pytesseract
 pillow==12.2.0
-    # via -r api/requirements.in
+    # via
+    #   -r api/requirements.in
+    #   pytesseract
 propcache==0.4.1
     # via
     #   aiohttp
@@ -136,6 +140,8 @@ pydantic-core==2.41.5
     # via pydantic
 pygments==2.20.0
     # via rich
+pytesseract==0.3.13
+    # via -r api/requirements.in
 python-dotenv==1.0.1
     # via
     #   -r api/requirements.in
