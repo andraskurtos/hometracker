@@ -32,6 +32,7 @@ export const useReceiptSplitterLogic = (householdId: string | null) => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedModelIdOverride, setSelectedModelIdOverride] = useState<string | null>(null);
   const [isMultimodalOverride, setIsMultimodalOverride] = useState<boolean | null>(null);
+  const [isValidationEnabled, setIsValidationEnabled] = useState<boolean>(false);
   
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -51,6 +52,7 @@ export const useReceiptSplitterLogic = (householdId: string | null) => {
     setSelectedFile(null);
     setSelectedModelIdOverride(null);
     setIsMultimodalOverride(null);
+    setIsValidationEnabled(false);
   };
 
   const handleModelChange = (modelId: string) => {
@@ -99,6 +101,7 @@ export const useReceiptSplitterLogic = (householdId: string | null) => {
         file: selectedFile,
         modelId: selectedModelId,
         multimodal: isMultimodal,
+        validate: isValidationEnabled,
       });
       resetUploadSelections();
       setIsModalOpen(false);
@@ -172,6 +175,8 @@ export const useReceiptSplitterLogic = (householdId: string | null) => {
     selectedModelId,
     isMultimodal,
     setIsMultimodal,
+    isValidationEnabled,
+    setIsValidationEnabled,
     handleModelChange,
     fileInputRef,
     openUploadModal,

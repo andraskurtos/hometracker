@@ -27,6 +27,7 @@ export const useUploadReceipt = (householdId: string | null) => {
       return receiptService.uploadReceipt(householdId!, input.file, {
         modelId: input.modelId,
         multimodal: input.multimodal,
+        validate: input.validate,
       });
     },
     onSuccess: () => {

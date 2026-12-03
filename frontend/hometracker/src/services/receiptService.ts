@@ -51,6 +51,15 @@ export interface BackendParseMeta {
   prompt_tokens: number | null;
   completion_tokens: number | null;
   ocr_raw_text: string | null;
+  validation_enabled?: boolean | null;
+  validation_ran?: boolean | null;
+  validation_accepted?: boolean | null;
+  validation_duration_ms?: number | null;
+  validation_prompt_tokens?: number | null;
+  validation_completion_tokens?: number | null;
+  validation_initial_diff?: number | null;
+  validation_final_diff?: number | null;
+  validation_notes?: string | null;
 }
 
 export interface BackendReceipt {
@@ -103,12 +112,22 @@ export interface UIParseMeta {
   promptTokens: number | null;
   completionTokens: number | null;
   ocrRawText: string | null;
+  validationEnabled: boolean | null;
+  validationRan: boolean | null;
+  validationAccepted: boolean | null;
+  validationDurationMs: number | null;
+  validationPromptTokens: number | null;
+  validationCompletionTokens: number | null;
+  validationInitialDiff: number | null;
+  validationFinalDiff: number | null;
+  validationNotes: string | null;
 }
 
 export interface UploadReceiptInput {
   file: File;
   modelId: string;
   multimodal: boolean;
+  validate?: boolean;
 }
 
 export interface UIReceipt {
@@ -133,8 +152,11 @@ const mapParseMeta = (meta?: BackendParseMeta | null): UIParseMeta | null => {
   if (!meta) return null;
   const ocrDurationMs = meta.ocr_duration_ms ?? null;
   const llmDurationMs = meta.llm_duration_ms ?? null;
+  const validationDurationMs = meta.validation_duration_ms ?? null;
   const totalDurationMs =
-    llmDurationMs !== null ? (ocrDurationMs ?? 0) + llmDurationMs : null;
+    llmDurationMs !== null
+      ? (ocrDurationMs ?? 0) + llmDurationMs + (validationDurationMs ?? 0)
+      : null;
 
   return {
     model: meta.model,
@@ -146,6 +168,15 @@ const mapParseMeta = (meta?: BackendParseMeta | null): UIParseMeta | null => {
     promptTokens: meta.prompt_tokens ?? null,
     completionTokens: meta.completion_tokens ?? null,
     ocrRawText: meta.ocr_raw_text ?? null,
+    validationEnabled: meta.validation_enabled ?? null,
+    validationRan: meta.validation_ran ?? null,
+    validationAccepted: meta.validation_accepted ?? null,
+    validationDurationMs,
+    validationPromptTokens: meta.validation_prompt_tokens ?? null,
+    validationCompletionTokens: meta.validation_completion_tokens ?? null,
+    validationInitialDiff: meta.validation_initial_diff ?? null,
+    validationFinalDiff: meta.validation_final_diff ?? null,
+    validationNotes: meta.validation_notes ?? null,
   };
 };
 const formatSize = (size: number | null, type: string): string => {
@@ -242,7 +273,7 @@ export const receiptService = {
   uploadReceipt: async (
     householdId: string,
     file: File,
-    options?: { modelId?: string; multimodal?: boolean }
+    options?: { modelId?: string; multimodal?: boolean; validate?: boolean }
   ) => {
     const formData = new FormData();
     formData.append('file', file);
@@ -251,6 +282,9 @@ export const receiptService = {
     }
     if (options?.multimodal !== undefined) {
       formData.append('multimodal', String(options.multimodal));
+    }
+    if (options?.validate !== undefined) {
+      formData.append('validate', String(options.validate));
     }
 
     const token = storageService.getToken();

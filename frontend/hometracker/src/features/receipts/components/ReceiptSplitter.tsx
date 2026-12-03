@@ -1,4 +1,4 @@
-import { ChevronDown, Plus, Upload, X, FileImage, Percent, Hash, Check, Trash2, AlertCircle, Pencil, CreditCard, Copy, Cpu, Eye, ScanText } from 'lucide-react';
+import { ChevronDown, Plus, Upload, X, FileImage, Percent, Hash, Check, Trash2, AlertCircle, Pencil, CreditCard, Copy, Cpu, Eye, ScanText, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { type UIItem, type UIParseMeta } from '@/services/receiptService';
 import { Button } from '@/components/ui/Button';
@@ -547,7 +547,72 @@ const ParseDetailsPanel = ({ parseMeta }: { parseMeta: UIParseMeta }) => {
                 </div>
               </div>
             )}
+
+            {parseMeta.validationEnabled !== null && (
+              <div className="bg-neutral-950/60 rounded-xl p-3 border border-neutral-800/50">
+                <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold mb-1">
+                  {t('groceries.parseMeta.validation')}
+                </div>
+                <div className={`font-semibold ${
+                  parseMeta.validationAccepted
+                    ? 'text-emerald-400'
+                    : parseMeta.validationRan
+                      ? 'text-amber-400'
+                      : 'text-neutral-300'
+                }`}>
+                  {!parseMeta.validationEnabled
+                    ? t('groceries.parseMeta.validationDisabled')
+                    : !parseMeta.validationRan
+                      ? t('groceries.parseMeta.validationSkipped')
+                      : parseMeta.validationAccepted
+                        ? t('groceries.parseMeta.validationRepaired')
+                        : t('groceries.parseMeta.validationRejected')}
+                </div>
+              </div>
+            )}
+
+            {parseMeta.validationRan && parseMeta.validationDurationMs !== null && (
+              <div className="bg-neutral-950/60 rounded-xl p-3 border border-neutral-800/50">
+                <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold mb-1">
+                  {t('groceries.parseMeta.validationTime')}
+                </div>
+                <div className="font-mono text-neutral-200">{parseMeta.validationDurationMs.toLocaleString()} ms</div>
+              </div>
+            )}
+
+            {parseMeta.validationRan && (parseMeta.validationPromptTokens !== null || parseMeta.validationCompletionTokens !== null) && (
+              <div className="bg-neutral-950/60 rounded-xl p-3 border border-neutral-800/50">
+                <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold mb-1">
+                  {t('groceries.parseMeta.validationTokens')}
+                </div>
+                <div className="font-mono text-neutral-200">
+                  {parseMeta.validationPromptTokens?.toLocaleString() ?? '-'} / {parseMeta.validationCompletionTokens?.toLocaleString() ?? '-'}
+                </div>
+              </div>
+            )}
+
+            {parseMeta.validationRan && parseMeta.validationInitialDiff !== null && parseMeta.validationFinalDiff !== null && (
+              <div className="bg-neutral-950/60 rounded-xl p-3 border border-neutral-800/50">
+                <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold mb-1">
+                  {t('groceries.parseMeta.validationDiff')}
+                </div>
+                <div className="font-mono text-neutral-200">
+                  {parseMeta.validationInitialDiff.toLocaleString()} → {parseMeta.validationFinalDiff.toLocaleString()}
+                </div>
+              </div>
+            )}
           </div>
+
+          {parseMeta.validationNotes && (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold">
+                {t('groceries.parseMeta.validationNotes')}
+              </span>
+              <p className="rounded-xl bg-neutral-950/80 border border-neutral-800/80 p-3 text-xs text-neutral-300 leading-relaxed">
+                {parseMeta.validationNotes}
+              </p>
+            </div>
+          )}
 
           {parseMeta.ocrRawText && (
             <div className="flex flex-col gap-2">
@@ -597,6 +662,8 @@ export default function ReceiptSplitter({ householdId }: ReceiptSplitterProps) {
     selectedModelId,
     isMultimodal,
     setIsMultimodal,
+    isValidationEnabled,
+    setIsValidationEnabled,
     handleModelChange,
     fileInputRef,
     openUploadModal,
@@ -646,13 +713,24 @@ export default function ReceiptSplitter({ householdId }: ReceiptSplitterProps) {
                     <div className="flex flex-wrap items-center gap-2 mt-0.5">
                       <p className="text-sm text-neutral-500">{receipt.date}</p>
                       {receipt.parseMeta && (
-                        <Badge
-                          variant={receipt.parseMeta.multimodal ? 'emerald' : 'purple'}
-                          icon={receipt.parseMeta.multimodal ? <Eye size={11} /> : <ScanText size={11} />}
-                          className="!px-2 !py-0.5 text-[10px] font-bold"
-                        >
-                          {receipt.parseMeta.shortModel} · {t(receipt.parseMeta.multimodal ? 'groceries.parseMeta.visionBadge' : 'groceries.parseMeta.ocrBadge')}
-                        </Badge>
+                        <>
+                          <Badge
+                            variant={receipt.parseMeta.multimodal ? 'emerald' : 'purple'}
+                            icon={receipt.parseMeta.multimodal ? <Eye size={11} /> : <ScanText size={11} />}
+                            className="!px-2 !py-0.5 text-[10px] font-bold"
+                          >
+                            {receipt.parseMeta.shortModel} · {t(receipt.parseMeta.multimodal ? 'groceries.parseMeta.visionBadge' : 'groceries.parseMeta.ocrBadge')}
+                          </Badge>
+                          {receipt.parseMeta.validationAccepted && (
+                            <Badge
+                              variant="blue"
+                              icon={<ShieldCheck size={11} />}
+                              className="!px-2 !py-0.5 text-[10px] font-bold"
+                            >
+                              {t('groceries.parseMeta.repairedBadge')}
+                            </Badge>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>
@@ -757,7 +835,7 @@ export default function ReceiptSplitter({ householdId }: ReceiptSplitterProps) {
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-neutral-950/80 backdrop-blur-sm" onClick={closeUploadModal} />
-          <Card className="w-full max-w-md relative animate-in zoom-in-95 duration-200" padding="p-8">
+          <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto relative animate-in zoom-in-95 duration-200" padding="p-8">
             <button onClick={closeUploadModal} className="absolute top-4 right-4 p-2 text-neutral-500 hover:text-neutral-200 transition-colors"><X size={20} /></button>
             <div className="flex flex-col items-center text-center gap-6">
               <div className="w-20 h-20 rounded-3xl bg-emerald-500/10 flex items-center justify-center text-emerald-400">
@@ -829,6 +907,29 @@ export default function ReceiptSplitter({ householdId }: ReceiptSplitterProps) {
                   </div>
                   <p className="text-xs text-neutral-500 leading-relaxed pl-9">
                     {isMultimodal ? t('groceries.upload.visionHint') : t('groceries.upload.ocrHint')}
+                  </p>
+                </div>
+
+                <div className="flex flex-col gap-1.5 pt-2 border-t border-neutral-800/70">
+                  <div
+                    onClick={() => {
+                      if (!isUploading) {
+                        setIsValidationEnabled(prev => !prev);
+                      }
+                    }}
+                    className={`flex items-center gap-3 ${!isUploading ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+                  >
+                    <Checkbox
+                      checked={isValidationEnabled}
+                      disabled={isUploading}
+                      onChange={() => setIsValidationEnabled(prev => !prev)}
+                    />
+                    <span className="text-sm font-bold text-neutral-200">
+                      {t('groceries.upload.validationLabel')}
+                    </span>
+                  </div>
+                  <p className="text-xs text-neutral-500 leading-relaxed pl-9">
+                    {t('groceries.upload.validationHint')}
                   </p>
                 </div>
               </div>
