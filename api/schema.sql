@@ -157,7 +157,16 @@ CREATE TABLE public.receipts (
     llm_duration_ms integer,
     prompt_tokens integer,
     completion_tokens integer,
-    ocr_raw_text text
+    ocr_raw_text text,
+    validation_enabled boolean,
+    validation_ran boolean,
+    validation_accepted boolean,
+    validation_duration_ms integer,
+    validation_prompt_tokens integer,
+    validation_completion_tokens integer,
+    validation_initial_diff numeric,
+    validation_final_diff numeric,
+    validation_notes text
 );
 
 
@@ -430,7 +439,16 @@ ALTER TABLE public.receipts
     ADD COLUMN IF NOT EXISTS llm_duration_ms integer,
     ADD COLUMN IF NOT EXISTS prompt_tokens integer,
     ADD COLUMN IF NOT EXISTS completion_tokens integer,
-    ADD COLUMN IF NOT EXISTS ocr_raw_text text;
+    ADD COLUMN IF NOT EXISTS ocr_raw_text text,
+    ADD COLUMN IF NOT EXISTS validation_enabled boolean,
+    ADD COLUMN IF NOT EXISTS validation_ran boolean,
+    ADD COLUMN IF NOT EXISTS validation_accepted boolean,
+    ADD COLUMN IF NOT EXISTS validation_duration_ms integer,
+    ADD COLUMN IF NOT EXISTS validation_prompt_tokens integer,
+    ADD COLUMN IF NOT EXISTS validation_completion_tokens integer,
+    ADD COLUMN IF NOT EXISTS validation_initial_diff numeric,
+    ADD COLUMN IF NOT EXISTS validation_final_diff numeric,
+    ADD COLUMN IF NOT EXISTS validation_notes text;
 
 
 --

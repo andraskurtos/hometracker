@@ -113,10 +113,19 @@ class TestReceiptsRouter(unittest.TestCase):
             "prompt_tokens": 900,
             "completion_tokens": 250,
             "ocr_raw_text": "SPAR 500",
+            "validation_enabled": True,
+            "validation_ran": True,
+            "validation_accepted": True,
+            "validation_duration_ms": 950,
+            "validation_prompt_tokens": 1100,
+            "validation_completion_tokens": 300,
+            "validation_initial_diff": -200.0,
+            "validation_final_diff": 0.0,
+            "validation_notes": "Applied -200 Ft coupon.",
         },
     ))
     @patch("routers.receipts.psycopg2.connect")
-    def test_parse_persists_and_returns_parse_meta(self, mock_connect, _mock_read, _mock_cfg):
+    def test_parse_persists_and_returns_parse_meta(self, mock_connect, mock_read, _mock_cfg):
         mock_conn = MagicMock()
         mock_cur = MagicMock()
         mock_conn.cursor.return_value = mock_cur
@@ -127,17 +136,21 @@ class TestReceiptsRouter(unittest.TestCase):
         resp = client.post(
             "/api/receipts/parse?household_id=hh-1",
             files={"file": ("r.jpg", io.BytesIO(b"fake"), "image/jpeg")},
-            data={"model_id": "deepseek", "multimodal": "false"},
+            data={"model_id": "deepseek", "multimodal": "false", "validate": "true"},
         )
         self.assertEqual(resp.status_code, 200)
         body = resp.json()
         self.assertEqual(body["parse_meta"]["model"], "deepseek/deepseek-chat")
         self.assertEqual(body["parse_meta"]["ocr_raw_text"], "SPAR 500")
+        self.assertTrue(body["parse_meta"]["validation_accepted"])
+        self.assertTrue(mock_read.call_args.kwargs["validate"])
 
         insert_calls = [c.args for c in mock_cur.execute.call_args_list if "INSERT INTO receipts" in c.args[0]]
         self.assertEqual(len(insert_calls), 1)
         self.assertIn("parse_model", insert_calls[0][0])
         self.assertIn("ocr_raw_text", insert_calls[0][0])
+        self.assertIn("validation_enabled", insert_calls[0][0])
+        self.assertIn("validation_notes", insert_calls[0][0])
 
     @patch("routers.receipts.psycopg2.connect")
     def test_get_household_receipts_formats_parse_meta_and_legacy_null(self, mock_connect):
@@ -162,6 +175,15 @@ class TestReceiptsRouter(unittest.TestCase):
                     "prompt_tokens": 800,
                     "completion_tokens": 200,
                     "ocr_raw_text": "LIDL",
+                    "validation_enabled": True,
+                    "validation_ran": True,
+                    "validation_accepted": True,
+                    "validation_duration_ms": 900,
+                    "validation_prompt_tokens": 1000,
+                    "validation_completion_tokens": 300,
+                    "validation_initial_diff": -350,
+                    "validation_final_diff": 0,
+                    "validation_notes": "Fixed discount.",
                 },
                 {
                     "receipt_id": "r-old",
@@ -177,6 +199,15 @@ class TestReceiptsRouter(unittest.TestCase):
                     "prompt_tokens": None,
                     "completion_tokens": None,
                     "ocr_raw_text": None,
+                    "validation_enabled": None,
+                    "validation_ran": None,
+                    "validation_accepted": None,
+                    "validation_duration_ms": None,
+                    "validation_prompt_tokens": None,
+                    "validation_completion_tokens": None,
+                    "validation_initial_diff": None,
+                    "validation_final_diff": None,
+                    "validation_notes": None,
                 },
             ],
             [],
@@ -188,6 +219,10 @@ class TestReceiptsRouter(unittest.TestCase):
         data = resp.json()["data"]
         self.assertEqual(data[0]["parse_meta"]["model"], "deepseek/deepseek-chat")
         self.assertFalse(data[0]["parse_meta"]["multimodal"])
+        self.assertTrue(data[0]["parse_meta"]["validation_accepted"])
+        self.assertEqual(data[0]["parse_meta"]["validation_initial_diff"], -350.0)
+        self.assertEqual(data[0]["parse_meta"]["validation_final_diff"], 0.0)
+        self.assertEqual(data[0]["parse_meta"]["validation_notes"], "Fixed discount.")
         self.assertIsNone(data[1]["parse_meta"])
 
     @patch("routers.receipts.psycopg2.connect")

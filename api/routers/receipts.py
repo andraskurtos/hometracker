@@ -48,6 +48,7 @@ async def parse_receipt(
                         file: UploadFile = File(...),
                         model_id: str = Form("gemini"),
                         multimodal: bool = Form(True),
+                        validate_receipt: bool = Form(False, alias="validate"),
                         user_id: str=Depends(get_current_user_id)
                         ):
     
@@ -67,13 +68,14 @@ async def parse_receipt(
     try:
         logger.info(
             f"Processing receipt for household {household_id} by user {user_id} "
-            f"(model={model_id}, multimodal={multimodal})"
+            f"(model={model_id}, multimodal={multimodal}, validate={validate_receipt})"
         )
         # 1. Parse receipt using selected model and mode (multimodal vision or OCR + LLM)
         parsed_data, parse_meta = reader.get_receipt_data(
             file.file,
             model_config=model_config,
             multimodal=multimodal,
+            validate=validate_receipt,
         )
         logger.info("request processed")
         # 2. Connect to the database
@@ -109,9 +111,18 @@ async def parse_receipt(
                 llm_duration_ms,
                 prompt_tokens,
                 completion_tokens,
-                ocr_raw_text
+                ocr_raw_text,
+                validation_enabled,
+                validation_ran,
+                validation_accepted,
+                validation_duration_ms,
+                validation_prompt_tokens,
+                validation_completion_tokens,
+                validation_initial_diff,
+                validation_final_diff,
+                validation_notes
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING id;
         """, (
             store_id, 
@@ -126,6 +137,15 @@ async def parse_receipt(
             parse_meta["prompt_tokens"],
             parse_meta["completion_tokens"],
             parse_meta["ocr_raw_text"],
+            parse_meta.get("validation_enabled"),
+            parse_meta.get("validation_ran"),
+            parse_meta.get("validation_accepted"),
+            parse_meta.get("validation_duration_ms"),
+            parse_meta.get("validation_prompt_tokens"),
+            parse_meta.get("validation_completion_tokens"),
+            parse_meta.get("validation_initial_diff"),
+            parse_meta.get("validation_final_diff"),
+            parse_meta.get("validation_notes"),
         ))
         receipt_id = cur.fetchone()[0]
 
@@ -266,6 +286,15 @@ def get_household_receipts(household_id: str, user_id: str = Depends(get_current
                 r.prompt_tokens,
                 r.completion_tokens,
                 r.ocr_raw_text,
+                r.validation_enabled,
+                r.validation_ran,
+                r.validation_accepted,
+                r.validation_duration_ms,
+                r.validation_prompt_tokens,
+                r.validation_completion_tokens,
+                r.validation_initial_diff,
+                r.validation_final_diff,
+                r.validation_notes,
                 s.name as store_name
             FROM receipts r
             JOIN stores s ON r.store_id = s.id
@@ -330,6 +359,23 @@ def get_household_receipts(household_id: str, user_id: str = Depends(get_current
                     "prompt_tokens": receipt["prompt_tokens"],
                     "completion_tokens": receipt["completion_tokens"],
                     "ocr_raw_text": receipt["ocr_raw_text"],
+                    "validation_enabled": receipt.get("validation_enabled"),
+                    "validation_ran": receipt.get("validation_ran"),
+                    "validation_accepted": receipt.get("validation_accepted"),
+                    "validation_duration_ms": receipt.get("validation_duration_ms"),
+                    "validation_prompt_tokens": receipt.get("validation_prompt_tokens"),
+                    "validation_completion_tokens": receipt.get("validation_completion_tokens"),
+                    "validation_initial_diff": (
+                        float(receipt["validation_initial_diff"])
+                        if receipt.get("validation_initial_diff") is not None
+                        else None
+                    ),
+                    "validation_final_diff": (
+                        float(receipt["validation_final_diff"])
+                        if receipt.get("validation_final_diff") is not None
+                        else None
+                    ),
+                    "validation_notes": receipt.get("validation_notes"),
                 }
             final_output.append({
                 "id": r_id,
