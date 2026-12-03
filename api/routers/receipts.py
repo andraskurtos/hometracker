@@ -179,7 +179,7 @@ async def parse_receipt(
             receipt_item_id = cur.fetchone()[0]
             
             # Initial owner is the payee with 100% of the amount
-            total_item_price = round(item["quantity"] * item["price_paid"], 2)
+            total_item_price = round(float(item["quantity"]) * float(item["price_paid"]), 2)
             cur.execute("""
                             INSERT INTO item_owners (receipt_item_id, user_id, amount)
                             VALUES (%s, %s, %s);
