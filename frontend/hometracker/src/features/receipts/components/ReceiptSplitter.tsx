@@ -671,7 +671,12 @@ export default function ReceiptSplitter({ householdId }: ReceiptSplitterProps) {
                       <Trash2 size={18} />
                     </button>
                   )}
-                  <p className="text-xl font-black text-emerald-400">{receipt.totalAmount.toLocaleString()}</p>
+                  <div className="text-right">
+                    <p className="text-xl font-black text-emerald-400">{receipt.totalAmount.toLocaleString()}</p>
+                    <p className={`text-[11px] font-medium ${Math.abs(receipt.scannedTotal - receipt.totalAmount) > 0.01 ? 'text-amber-400/90' : 'text-neutral-500'}`}>
+                      {t('groceries.scannedTotal', { amount: receipt.scannedTotal.toLocaleString() })}
+                    </p>
+                  </div>
                   <ChevronDown className={`text-neutral-600 transition-transform duration-300 ${expandedIds.has(receipt.id) && !closingReceiptIds.has(receipt.id) ? 'rotate-180' : ''}`} size={24} />
                 </div>
               </div>
@@ -691,8 +696,7 @@ export default function ReceiptSplitter({ householdId }: ReceiptSplitterProps) {
                     {receipt.parseMeta && <ParseDetailsPanel parseMeta={receipt.parseMeta} />}
 
                     {(() => {
-                      const sumOfItems = receipt.items.reduce((sum: number, item: any) => sum + (item.qty * item.price), 0);
-                      const diff = receipt.totalAmount - sumOfItems;
+                      const diff = receipt.scannedTotal - receipt.totalAmount;
                       if (Math.abs(diff) > 0.01) {
                         const type = diff > 0 ? t('groceries.warnings.missing') : t('groceries.warnings.surplus');
                         return (
@@ -702,6 +706,8 @@ export default function ReceiptSplitter({ householdId }: ReceiptSplitterProps) {
                               {t('groceries.warnings.parsingMismatch', { 
                                 type, 
                                 amount: Math.abs(diff).toLocaleString(), 
+                                scanned: receipt.scannedTotal.toLocaleString(),
+                                itemsSum: receipt.totalAmount.toLocaleString(),
                                 currency: currentHousehold?.base_currency || 'HUF' 
                               })}
                             </p>

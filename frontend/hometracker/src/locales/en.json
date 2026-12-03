@@ -156,6 +156,7 @@
     "noReceipts": "No receipts found. Tap the + to scan one!",
     "noItems": "No items found.",
     "itemizedBreakdown": "Itemized Breakdown",
+    "scannedTotal": "Scanned: {{amount}}",
     "upload": {
       "title": "Receipt Parsing",
       "subtitle": "Upload an image of a receipt to parse it with AI",
@@ -216,7 +217,7 @@
       "confirmFailed": "Failed to confirm settlement."
     },
     "warnings": {
-      "parsingMismatch": "AI parsing may have gone wrong. Please try either reparsing or modifying wrong entries. We are {{type}} of {{amount}} {{currency}}",
+      "parsingMismatch": "AI parsing may have gone wrong (scanned total: {{scanned}} {{currency}}, items sum: {{itemsSum}} {{currency}}). We are {{type}} of {{amount}} {{currency}}. Please try reparsing or editing the wrong entries.",
       "missing": "missing",
       "surplus": "in surplus",
       "itemLocked": "This item is locked because a settlement has already been initiated or confirmed. You cannot re-split or modify it."

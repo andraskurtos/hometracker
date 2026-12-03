@@ -115,7 +115,8 @@ export interface UIReceipt {
   id: string;
   storeName: string;
   date: string;
-  totalAmount: number;
+  totalAmount: number; // Sum of items (matches debt breakdown)
+  scannedTotal: number; // Total printed/scanned on the receipt
   payee: string;
   settled: boolean; // Derived from items
   parseMeta: UIParseMeta | null;
@@ -203,11 +204,16 @@ export const receiptService = {
         item.owners.every(o => o.userId === receipt.payee || o.settled === 'settled')
       );
 
+      const itemsTotal = Math.round(
+        items.reduce((sum, item) => sum + item.qty * item.price, 0) * 100
+      ) / 100;
+
       return {
         id: receipt.id,
         storeName: receipt.store.name,
         date: formatDate(receipt.created_at),
-        totalAmount: Number(receipt.total_amount),
+        totalAmount: itemsTotal,
+        scannedTotal: Number(receipt.total_amount),
         payee: receipt.payee,
         settled: allOwnersSettled,
         parseMeta: mapParseMeta(receipt.parse_meta),

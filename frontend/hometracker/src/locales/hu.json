@@ -155,6 +155,7 @@
     "noReceipts": "Nem található blokk. Koppintson a + gombra egy szkenneléséhez!",
     "noItems": "Nem található tétel.",
     "itemizedBreakdown": "Tételes bontás",
+    "scannedTotal": "Beolvasott: {{amount}}",
     "headers": {
       "name": "Név",
       "qty": "Db",
@@ -215,7 +216,7 @@
       "confirmFailed": "A rendezés megerősítése sikertelen."
     },
     "warnings": {
-      "parsingMismatch": "Az AI feldolgozás során hiba történhetett. Kérjük, próbálja meg újra a feldolgozást vagy módosítsa a hibás tételeket. {{amount}} {{currency}} {{type}} mutatkozik.",
+      "parsingMismatch": "Az AI feldolgozás során hiba történhetett (beolvasott végösszeg: {{scanned}} {{currency}}, tételek összege: {{itemsSum}} {{currency}}). {{amount}} {{currency}} {{type}} mutatkozik. Kérjük, próbálja újra beolvasni vagy módosítsa a hibás tételeket.",
       "missing": "hiány",
       "surplus": "többlet",
       "itemLocked": "Ez a tétel zárolva van, mert egy elszámolás már elindult vagy befejeződött. Nem módosítható és nem osztható újra."

@@ -211,6 +211,31 @@ class TestReceiptsRouter(unittest.TestCase):
         self.assertEqual(len(owner_delete_sqls), 1)
         self.assertIn("::uuid[]", owner_delete_sqls[0])
 
+    @patch("routers.receipts.psycopg2.connect")
+    def test_update_receipt_item_preserves_scanned_receipt_total(self, mock_connect):
+        mock_conn = MagicMock()
+        mock_cur = MagicMock()
+        mock_conn.cursor.return_value = mock_cur
+        # 1. receipt payee/household, 2. lock check (None), 3. membership, 4. existing receipt_item
+        mock_cur.fetchone.side_effect = [
+            {"payee": "user-1", "household_id": "hh-1"},
+            None,
+            {"?column?": 1},
+            {"item_id": "item-1", "quantity": 1, "price_paid": 2000},
+        ]
+        mock_connect.return_value = mock_conn
+
+        resp = client.put(
+            "/api/receipts/e2e1aa6c-2030-4415-be6b-0c50633d4f5a/items/00000000-0000-0000-0000-000000000001",
+            json={"price_paid": 1200},
+        )
+        self.assertEqual(resp.status_code, 200)
+
+        receipt_total_updates = [
+            c.args[0] for c in mock_cur.execute.call_args_list if "UPDATE receipts SET total" in c.args[0]
+        ]
+        self.assertEqual(receipt_total_updates, [])
+
 
 if __name__ == "__main__":
     unittest.main()
