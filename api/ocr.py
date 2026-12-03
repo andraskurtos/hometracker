@@ -1,3 +1,4 @@
+import subprocess
 import time
 from PIL import Image, ImageOps
 import pytesseract
@@ -20,11 +21,51 @@ class MissingOCRLanguageError(OCRError):
     """Raised when Tesseract is missing a requested language data pack."""
 
 
+def _get_installed_languages() -> set[str]:
+    """Query Tesseract for currently installed language packs without stale caching."""
+    cmd = [pytesseract.pytesseract.tesseract_cmd, "--list-langs"]
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    except FileNotFoundError as exc:
+        raise OCRError(
+            "Tesseract binary not found. Install tesseract-ocr (and tesseract-ocr-hun for Hungarian receipts)."
+        ) from exc
+
+    if result.returncode != 0:
+        details = (result.stderr or result.stdout or "").strip()
+        raise OCRError(f"Failed to list Tesseract languages: {details}")
+
+    combined = f"{result.stdout or ''}\n{result.stderr or ''}"
+    languages: set[str] = set()
+    for line in combined.splitlines():
+        token = line.strip()
+        if not token or token.lower().startswith("list of available languages"):
+            continue
+        languages.add(token)
+    return languages
+
+
+def _ensure_languages_installed(lang: str) -> None:
+    requested = [part.strip() for part in lang.split("+") if part.strip()]
+    if not requested:
+        return
+    installed = _get_installed_languages()
+    missing = [code for code in requested if code not in installed]
+    if missing:
+        missing_str = ", ".join(missing)
+        raise MissingOCRLanguageError(
+            f"Tesseract language data missing for: {missing_str} (requested '{lang}'). "
+            f"Install tesseract-ocr-hun on the host or Docker image."
+        )
+
+
 def extract_text(image_file_object, lang: str = OCR_LANG) -> tuple[str, int]:
     """Extract receipt text using local Tesseract OCR with light preprocessing.
 
     Returns a tuple of (cleaned_text, ocr_duration_ms).
     """
+    _ensure_languages_installed(lang)
+
     if hasattr(image_file_object, "seek"):
         image_file_object.seek(0)
 
