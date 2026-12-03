@@ -34,6 +34,25 @@ export interface BackendItem {
   owners: BackendOwner[];
 }
 
+export interface ReceiptModel {
+  id: string;
+  label: string;
+  model_name: string;
+  supports_multimodal: boolean;
+  configured: boolean;
+  is_default: boolean;
+}
+
+export interface BackendParseMeta {
+  model: string;
+  multimodal: boolean;
+  ocr_duration_ms: number | null;
+  llm_duration_ms: number | null;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  ocr_raw_text: string | null;
+}
+
 export interface BackendReceipt {
   id: string;
   store: { name: string };
@@ -41,6 +60,7 @@ export interface BackendReceipt {
   payment_method: string;
   created_at: string;
   payee: string;
+  parse_meta?: BackendParseMeta | null;
   items: BackendItem[];
 }
 
@@ -73,6 +93,24 @@ export interface UIItem {
   owners: UIOwner[]; 
 }
 
+export interface UIParseMeta {
+  model: string;
+  shortModel: string;
+  multimodal: boolean;
+  ocrDurationMs: number | null;
+  llmDurationMs: number | null;
+  totalDurationMs: number | null;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  ocrRawText: string | null;
+}
+
+export interface UploadReceiptInput {
+  file: File;
+  modelId: string;
+  multimodal: boolean;
+}
+
 export interface UIReceipt {
   id: string;
   storeName: string;
@@ -80,10 +118,35 @@ export interface UIReceipt {
   totalAmount: number;
   payee: string;
   settled: boolean; // Derived from items
+  parseMeta: UIParseMeta | null;
   items: UIItem[];
 }
 
 // --- TRANSFORMATION LOGIC ---
+export const formatShortModelName = (model: string): string => {
+  const idx = model.lastIndexOf('/');
+  return idx >= 0 && idx < model.length - 1 ? model.slice(idx + 1) : model;
+};
+
+const mapParseMeta = (meta?: BackendParseMeta | null): UIParseMeta | null => {
+  if (!meta) return null;
+  const ocrDurationMs = meta.ocr_duration_ms ?? null;
+  const llmDurationMs = meta.llm_duration_ms ?? null;
+  const totalDurationMs =
+    llmDurationMs !== null ? (ocrDurationMs ?? 0) + llmDurationMs : null;
+
+  return {
+    model: meta.model,
+    shortModel: formatShortModelName(meta.model),
+    multimodal: Boolean(meta.multimodal),
+    ocrDurationMs,
+    llmDurationMs,
+    totalDurationMs,
+    promptTokens: meta.prompt_tokens ?? null,
+    completionTokens: meta.completion_tokens ?? null,
+    ocrRawText: meta.ocr_raw_text ?? null,
+  };
+};
 const formatSize = (size: number | null, type: string): string => {
   if (size === null || type === 'none') return '-';
   
@@ -147,9 +210,19 @@ export const receiptService = {
         totalAmount: Number(receipt.total_amount),
         payee: receipt.payee,
         settled: allOwnersSettled,
+        parseMeta: mapParseMeta(receipt.parse_meta),
         items
       };
     });
+  },
+
+  fetchModels: async (): Promise<ReceiptModel[]> => {
+    const response = await fetch(`${API_BASE_URL}/models`, {
+      headers: getHeaders(),
+    });
+    if (!response.ok) throw new Error('Failed to fetch receipt models');
+    const json = await response.json();
+    return json.data;
   },
 
   fetchReceiptDebts: async (receiptId: string): Promise<BackendDebts> => {
@@ -160,9 +233,19 @@ export const receiptService = {
     return await response.json();
   },
 
-  uploadReceipt: async (householdId: string, file: File) => {
+  uploadReceipt: async (
+    householdId: string,
+    file: File,
+    options?: { modelId?: string; multimodal?: boolean }
+  ) => {
     const formData = new FormData();
     formData.append('file', file);
+    if (options?.modelId !== undefined) {
+      formData.append('model_id', options.modelId);
+    }
+    if (options?.multimodal !== undefined) {
+      formData.append('multimodal', String(options.multimodal));
+    }
 
     const token = storageService.getToken();
     const response = await fetch(`${API_BASE_URL}/parse?household_id=${householdId}`, {
