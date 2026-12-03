@@ -359,6 +359,82 @@ class TestReceiptReader(unittest.TestCase):
             self.assertFalse(meta["validation_accepted"])
             self.assertEqual(meta["validation_final_diff"], -400.0)
 
+    @patch("receipt_reader.time.sleep")
+    @patch("receipt_reader.completion")
+    def test_validation_retries_transient_503_and_succeeds(self, mock_completion, mock_sleep):
+        import litellm
+
+        mismatched = {
+            "store": {"name": "Spar"},
+            "receipt": {"total_amount": 1000, "payment_method": "CARD"},
+            "items": [
+                {"receipt_name": "TEJ", "name": "Tej", "size": 1.0, "size_type": "volume", "quantity": 1, "price_paid": 1400}
+            ],
+        }
+        repaired = {
+            "store": {"name": "Spar"},
+            "receipt": {"total_amount": 1000, "payment_method": "CARD"},
+            "items": [
+                {"receipt_name": "TEJ", "name": "Tej", "size": 1.0, "size_type": "volume", "quantity": 1, "price_paid": 1000}
+            ],
+            "validation_notes": "Fixed after retry.",
+        }
+        err_503 = litellm.ServiceUnavailableError(
+            message="503 UNAVAILABLE",
+            model="gemini/gemini-2.5-flash",
+            llm_provider="gemini",
+        )
+        mock_completion.side_effect = [
+            _fake_response(json.dumps(mismatched), 200, 80),
+            err_503,
+            err_503,
+            _fake_response(json.dumps(repaired), 280, 100),
+        ]
+        cfg = {
+            "id": "gemini",
+            "model_name": "gemini/gemini-2.5-flash",
+            "api_key": "gem-key",
+            "api_base": None,
+            "supports_multimodal": True,
+        }
+
+        data, meta = ReceiptReader.get_receipt_data(_fake_image(), model_config=cfg, multimodal=True, validate=True)
+
+        self.assertEqual(mock_completion.call_count, 4)
+        self.assertEqual(mock_sleep.call_count, 2)
+        self.assertEqual(data["items"][0]["price_paid"], 1000)
+        self.assertTrue(meta["validation_accepted"])
+        self.assertEqual(meta["validation_final_diff"], 0.0)
+
+    @patch("receipt_reader.time.sleep")
+    @patch("receipt_reader.completion")
+    def test_validation_does_not_retry_non_transient_error(self, mock_completion, mock_sleep):
+        mismatched = {
+            "store": {"name": "Spar"},
+            "receipt": {"total_amount": 1000, "payment_method": "CARD"},
+            "items": [
+                {"receipt_name": "TEJ", "name": "Tej", "size": 1.0, "size_type": "volume", "quantity": 1, "price_paid": 1400}
+            ],
+        }
+        mock_completion.side_effect = [
+            _fake_response(json.dumps(mismatched), 200, 80),
+            ValueError("Invalid argument"),
+        ]
+        cfg = {
+            "id": "gemini",
+            "model_name": "gemini/gemini-2.5-flash",
+            "api_key": "gem-key",
+            "api_base": None,
+            "supports_multimodal": True,
+        }
+
+        data, meta = ReceiptReader.get_receipt_data(_fake_image(), model_config=cfg, multimodal=True, validate=True)
+
+        self.assertEqual(mock_completion.call_count, 2)
+        mock_sleep.assert_not_called()
+        self.assertEqual(data["items"][0]["price_paid"], 1400)
+        self.assertFalse(meta["validation_accepted"])
+
 
 if __name__ == "__main__":
     unittest.main()
