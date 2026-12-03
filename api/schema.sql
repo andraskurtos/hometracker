@@ -150,7 +150,14 @@ CREATE TABLE public.receipts (
     payment_method public.payment_enum,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     household_id uuid,
-    payee uuid
+    payee uuid,
+    parse_model character varying(255),
+    parse_multimodal boolean,
+    ocr_duration_ms integer,
+    llm_duration_ms integer,
+    prompt_tokens integer,
+    completion_tokens integer,
+    ocr_raw_text text
 );
 
 
@@ -412,6 +419,18 @@ ALTER TABLE ONLY public.receipts
 
 ALTER TABLE ONLY public.push_subscriptions
     ADD CONSTRAINT push_subscriptions_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+-- Idempotent column additions so running `python init_db.py` without --reset
+-- upgrades existing databases with receipt parse telemetry columns.
+ALTER TABLE public.receipts
+    ADD COLUMN IF NOT EXISTS parse_model character varying(255),
+    ADD COLUMN IF NOT EXISTS parse_multimodal boolean,
+    ADD COLUMN IF NOT EXISTS ocr_duration_ms integer,
+    ADD COLUMN IF NOT EXISTS llm_duration_ms integer,
+    ADD COLUMN IF NOT EXISTS prompt_tokens integer,
+    ADD COLUMN IF NOT EXISTS completion_tokens integer,
+    ADD COLUMN IF NOT EXISTS ocr_raw_text text;
 
 
 --
