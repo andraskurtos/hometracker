@@ -116,12 +116,75 @@ def _is_finite_number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
+def _coerce_finite_float(value: object, default: float = 0.0) -> float:
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return default
+    return num if math.isfinite(num) else default
+
+
+def _normalize_receipt_payload(data: dict) -> dict:
+    """Ensure Pass 1 JSON has DB-safe defaults when degraded OCR causes null fields."""
+    if not isinstance(data, dict):
+        raise ValueError("Model returned a non-object JSON payload.")
+
+    store = data.get("store") if isinstance(data.get("store"), dict) else {}
+    store_name = store.get("name")
+    clean_store_name = str(store_name).strip() if store_name else "Unknown Store"
+
+    receipt = data.get("receipt") if isinstance(data.get("receipt"), dict) else {}
+    total_amount = _coerce_finite_float(receipt.get("total_amount"), 0.0)
+    raw_payment = receipt.get("payment_method")
+    payment_method = raw_payment if raw_payment in VALID_PAYMENT_METHODS else None
+
+    raw_items = data.get("items") if isinstance(data.get("items"), list) else []
+    clean_items = []
+    for raw_item in raw_items:
+        if not isinstance(raw_item, dict):
+            continue
+        receipt_name = raw_item.get("receipt_name") or raw_item.get("name") or "Unknown item"
+        name = raw_item.get("name") or receipt_name
+        raw_size_type = raw_item.get("size_type")
+        size_type = raw_size_type if raw_size_type in VALID_SIZE_TYPES else "none"
+        raw_size = raw_item.get("size")
+        size = _coerce_finite_float(raw_size, 0.0) if raw_size is not None else None
+        if raw_size is not None and not _is_finite_number(size):
+            size = None
+        raw_qty = raw_item.get("quantity")
+        quantity = _coerce_finite_float(raw_qty, 1.0) if raw_qty is not None else 1
+        if quantity == int(quantity):
+            quantity = int(quantity)
+        price_paid = _coerce_finite_float(raw_item.get("price_paid"), 0.0)
+        clean_items.append({
+            "receipt_name": str(receipt_name),
+            "name": str(name),
+            "size": size,
+            "size_type": size_type,
+            "quantity": quantity,
+            "price_paid": price_paid,
+        })
+
+    return {
+        "store": {"name": clean_store_name},
+        "receipt": {
+            "total_amount": total_amount,
+            "payment_method": payment_method,
+        },
+        "items": clean_items,
+    }
+
+
 def compute_sum_diff(parsed_data: dict) -> float:
     """Return rounded (scanned_total - sum(quantity * price_paid))."""
-    scanned_total = float(parsed_data["receipt"]["total_amount"])
+    receipt = parsed_data.get("receipt") or {}
+    scanned_total = _coerce_finite_float(receipt.get("total_amount"), 0.0)
     items_sum = sum(
-        float(item["quantity"]) * float(item["price_paid"])
-        for item in parsed_data.get("items", [])
+        _coerce_finite_float(item.get("quantity"), 0.0) * _coerce_finite_float(item.get("price_paid"), 0.0)
+        for item in (parsed_data.get("items") or [])
+        if isinstance(item, dict)
     )
     return round(scanned_total - items_sum, 2)
 
@@ -309,8 +372,8 @@ class ReceiptReader:
 
         try:
             content = response.choices[0].message.content
-            final_data = json.loads(_strip_json_fences(content))
-        except (json.JSONDecodeError, AttributeError, IndexError, TypeError) as exc:
+            final_data = _normalize_receipt_payload(json.loads(_strip_json_fences(content)))
+        except (json.JSONDecodeError, AttributeError, IndexError, TypeError, ValueError) as exc:
             raise Exception(f"Parsing failed: {exc}. Response: {response}") from exc
 
         initial_diff = compute_sum_diff(final_data)
