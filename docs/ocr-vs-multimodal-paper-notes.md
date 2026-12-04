@@ -26,21 +26,24 @@ Recorded per-receipt telemetry: `parse_model`, `parse_multimodal`, `ocr_engine`,
 
 A real phone photograph of a 21-line Hungarian SPAR grocery receipt (true total: **13,135 Ft**) was processed across pipelines in the live dev environment.
 
-### 2.1 Quantitative Summary (Real SPAR Receipt — All Pipelines)
+### 2.1 Quantitative Summary (Real SPAR Receipt — Complete 2×2 Matrix)
 
-| Pipeline | OCR Time | LLM Time (Pass 1) | Pass 2 Time | Prompt / Output Tokens (Pass 1) | Validation Tokens | Lines Accounted For | Scanned Total | Items Sum | Pass 1 Diff → Final Diff | Outcome |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **Gemini 2.5 Flash (Vision, no validation)** | — | 4.3–15.3 s | — | 1,992 / 1,532 | — | 21 / 21 | 13,135 Ft | 16,933 Ft | `-3,798 Ft` | Accurate reading; 1 multipack math error (`3 × 1,899`) |
-| **Gemini 2.5 Flash (Vision + Validation)** | — | 20.1 s *(incl. 1 retry)* | 11.7 s *(incl. 1 retry)* | 1,992 / 1,517 | 3,057 / 1,958 | 21 / 21 | 13,135 Ft | **13,135 Ft** | **`-3,798 Ft → 0.00 Ft`** | **Repaired to exact 0.00 Ft** (`8,524` total tokens, `31.8 s`) |
-| **Tesseract (`hun+eng`) + DeepSeek** | 5,745 ms | 69.6 s | — | 1,461 / 16,515 | — | 16 / 21 *(5 lost)* | **6,364 Ft** *(synthesized)* | 6,364 Ft | `0.00 Ft` *(false zero!)* | Severe OCR loss; `1 499` → `499`; total obliterated |
-| **Tesseract (`hun+eng`) + Gemini 2.5 Flash** | ~5.7 s | ~10 s | — | — | — | Partial | `null` | Partial | Crashed *(pre-fix)* | Gemini refused to hallucinate `total_amount` → exposed `float(None)` bug (fixed) |
-| **RapidOCR (`PP-OCRv5` Latin + Deskewed 2D Layout) + DeepSeek (no validation)** | **2,709 ms** | 62.5 s | — *(not needed)* | **1,634** / 15,183 | — | **21 / 21** *(19 aggregated rows, 23 units)* | **13,135 Ft** | **13,135 Ft** | **`0.00 Ft`** | **Exact 0.00 Ft on Pass 1 — nailed `3X52G` as `qty=3 × 633 Ft` & preserved both `1,499 Ft` items** |
+| Pipeline | OCR Time | Pass 1 Time | Pass 2 Time | Total Time | Pass 1 Tokens (in / out) | Pass 2 Tokens (in / out) | Total Tokens | Lines Accounted For | Scanned Total | Items Sum | Pass 1 Diff → Final Diff | Outcome |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **Gemini 2.5 Flash (Vision, no val)** | — | 4.3–15.3 s | — | 4.3–15.3 s | 1,992 / 1,532 | — | 3,524 | 21 / 21 | 13,135 Ft | 16,933 Ft | `-3,798 Ft` | Accurate reading; 1 multipack error (`3 × 1,899`) |
+| **Gemini 2.5 Flash (Vision + Val)** | — | 20.1 s *(1 retry)* | 11.7 s *(1 retry)* | 31.8 s | 1,992 / 1,517 | 3,057 / 1,958 | 8,524 | 21 / 21 | 13,135 Ft | **13,135 Ft** | **`-3,798 Ft → 0.00 Ft`** | Repaired to exact 0.00 Ft |
+| **Gemini 2.5 Flash + RapidOCR (no val)** | 2,851 ms | 7.4 s | — | 10.3 s | 1,704 / 1,509 | — | 3,213 | 21 / 21 *(18 agg. rows)* | 13,135 Ft | 16,933 Ft | `-3,798 Ft` | **Identical `-3,798 Ft` multipack bug** as Vision Pass 1 |
+| **Gemini 2.5 Flash + RapidOCR + Val** | **2,432 ms** | **9.1 s** | **6.3 s** | **17.8 s** | **1,704 / 1,505** | **2,699 / 1,909** | **7,817** | **21 / 21** | **13,135 Ft** | **13,135 Ft** | **`-3,798 Ft → 0.00 Ft`** | **Fastest & cheapest exact 0.00 Ft run** (44% faster than Vision+Val, 3.7× faster & 53.5% fewer tokens than DeepSeek) |
+| **DeepSeek + RapidOCR (no val)** | 2,709 ms | 62.5 s | — *(not needed)* | 65.2 s | 1,634 / 15,183 | — | 16,817 | 21 / 21 *(19 agg. rows)* | 13,135 Ft | **13,135 Ft** | **`0.00 Ft`** | **Only pipeline to nail `3X52G` (`qty=3 × 633 Ft`) on Pass 1** via internal reasoning tokens |
+| **DeepSeek + Tesseract (no val)** | 2,983–5,745 ms | 66.3–69.6 s | — | 69.3–75.3 s | 1,461–1,520 / 15,998–16,515 | — | 17,518–17,976 | 16 / 21 *(5 lost)* | **6,364–8,507 Ft** *(wrong!)* | 6,364–8,507 Ft | `0.00 Ft` *(false zero!)* | Severe OCR loss; total obliterated |
+| **Gemini 2.5 Flash + Tesseract (no val)** | ~5.7 s | ~10 s | — | ~15.7 s | — | — | — | Partial | `null` | Partial | Crashed *(pre-fix)* | Refused to hallucinate missing total → exposed `float(None)` bug (fixed) |
 
-**Key empirical highlights from the live runs on the exact same phone photo:**
-- **RapidOCR was 2.1× faster than Tesseract on the real photo** (`2,709 ms` vs. `5,745 ms`) while improving line recall from **16/21 (76.2%, with 5 items + total lost)** to **21/21 (100%)**.
-- **2D spatial layout + thousands-space hint completely eliminated the `1 499 → 499` failure:** both `ZEWA D.EU.P. FEH/DCARE 3R` (`1,499 Ft`) and `YOPOKKI SAJTSZOSSZAL 120G` (`1,499 Ft`) were parsed accurately.
-- **Superior multipack handling on Pass 1:** `RapidOCR + DeepSeek` correctly interpreted `TWIST TH. JALAPENO 3X52G` (`1 899 Ft`) per Rule 3 as **`quantity = 3, price_paid = 633.0 Ft`** (`3 × 633 = 1,899 Ft`), achieving **`0.00 Ft` mismatch on Pass 1 without needing Pass 2 validation** (whereas Gemini Vision Pass 1 set `quantity = 3, price_paid = 1,899`, creating a `+3,798 Ft` surplus that required Pass 2 to revert to `1 × 1,899`).
-- **Input token savings vs. Multimodal Vision:** `RapidOCR + DeepSeek` used **1,634 prompt tokens** vs. **1,992** for Gemini Vision Pass 1 (**18% fewer input tokens**) and **5,049** for Gemini Vision + Validation (**67.6% fewer input tokens**). Output tokens remain model-dependent: because `openai/deepseek-flash` is a reasoning model, it spent `15,183` completion tokens (`62.5 s`) vs. `16,515` (`69.6 s`) on noisy Tesseract text—down `1,332` thinking tokens when given clean RapidOCR layout.
+**Key empirical findings from isolating Modality vs. Model on the same real photo:**
+1. **Isolating perception vs. reasoning errors:** Gemini 2.5 Flash made the **exact same `-3,798.00 Ft` error** (`TWIST TH. JALAPENO 3X52G` → `qty = 3, price_paid = 1,899`) under both **Vision** and **clean RapidOCR text**. Because the error persisted identically after eliminating image perception, this proves it is a **pure LLM instruction-following / arithmetic error**, not a vision or OCR error.
+2. **Internal test-time compute vs. external deterministic verification:**
+   - **DeepSeek (`openai/deepseek-flash`)** is a reasoning model that spent **15,183 completion tokens (62.5 s)** reasoning internally on Pass 1—which let it catch the multipack arithmetic (`1,899 / 3 = 633 Ft` per unit) and reach **`0.00 Ft` diff without Pass 2**.
+   - **Gemini 2.5 Flash + RapidOCR + Validation** achieved the same exact **`13,135 Ft` (`0.00 Ft` diff)** in **`17.8 s` and `7,817` total tokens** (**3.7× faster and 53.5% fewer total tokens than DeepSeek**, and **44% faster / 8.3% fewer total tokens than Gemini Vision + Validation**)—and on receipts without a Pass 1 error, it pays only `~3,200` tokens (`~10 s`) because Pass 2 is skipped!
+3. **RapidOCR vs. Tesseract on the real phone photo:** RapidOCR was up to **2.1× faster** (`2,432–2,851 ms` vs. `2,983–5,745 ms`) while raising line recall from **16/21 (with the grand total destroyed)** to **21/21 + exact `13 135 Ft` total + `BANKKARTYA` payment method**, and completely eliminating the `1 499 → 499` Hungarian thousands-space split.
 
 ### 2.2 Side-by-Side Raw OCR Output on the Same Real SPAR Photo
 
