@@ -435,6 +435,35 @@ class TestReceiptReader(unittest.TestCase):
         self.assertEqual(data["items"][0]["price_paid"], 1400)
         self.assertFalse(meta["validation_accepted"])
 
+    @patch("receipt_reader.ocr.extract_text", return_value=("SPAR\nTEJ 450\nCSEMEGEHAGYMA M-A\nOSSZES???", 400))
+    @patch("receipt_reader.completion")
+    def test_null_total_and_null_item_price_do_not_crash_float(self, mock_completion, _mock_ocr):
+        partial_json = {
+            "store": {"name": "SPAR"},
+            "receipt": {"total_amount": None, "payment_method": None},
+            "items": [
+                {"receipt_name": "TEJ", "name": "Tej", "size": 1.0, "size_type": "volume", "quantity": 1, "price_paid": 450},
+                {"receipt_name": "CSEMEGEHAGYMA", "name": "Csemegehagyma", "size": None, "size_type": None, "quantity": None, "price_paid": None},
+            ],
+        }
+        mock_completion.return_value = _fake_response(json.dumps(partial_json), 200, 90)
+        cfg = {
+            "id": "gemini",
+            "model_name": "gemini/gemini-2.5-flash",
+            "api_key": "gem-key",
+            "api_base": None,
+            "supports_multimodal": True,
+        }
+
+        data, meta = ReceiptReader.get_receipt_data(_fake_image(), model_config=cfg, multimodal=False, validate=False)
+
+        self.assertEqual(data["receipt"]["total_amount"], 0.0)
+        self.assertEqual(data["items"][1]["quantity"], 1)
+        self.assertEqual(data["items"][1]["price_paid"], 0.0)
+        self.assertEqual(data["items"][1]["size_type"], "none")
+        self.assertEqual(meta["validation_initial_diff"], -450.0)
+        self.assertEqual(meta["validation_final_diff"], -450.0)
+
 
 if __name__ == "__main__":
     unittest.main()
