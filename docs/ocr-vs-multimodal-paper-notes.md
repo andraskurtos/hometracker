@@ -26,16 +26,25 @@ Recorded per-receipt telemetry: `parse_model`, `parse_multimodal`, `ocr_engine`,
 
 A real phone photograph of a 21-line Hungarian SPAR grocery receipt (true total: **13,135 Ft**) was processed across pipelines in the live dev environment.
 
-### 2.1 Quantitative Summary (Real SPAR Receipt)
+### 2.1 Quantitative Summary (Real SPAR Receipt — All Pipelines)
 
-| Pipeline | Items Recovered | Scanned Total Read | Sum of Items | Recorded Diff | Pass 1 Time | Pass 2 Time | Output Tokens (Pass 1) | Outcome |
-|---|---:|---:|---:|---:|---:|---:|---:|---|
-| **Gemini 2.5 Flash (Vision, no validation)** | 21 / 21 | 13,135 Ft | 16,933 Ft | `-3,798 Ft` | 4.3–15.3 s *(incl. 503 retry)* | — | ~1,530 | Accurate OCR; 1 multipack rule error (`3X52G` multiplied by 3) |
-| **Gemini 2.5 Flash (Vision + Validation)** | 21 / 21 | 13,135 Ft | **13,135 Ft** | **0.00 Ft** | 4.3–20.1 s | 11.7–19.7 s | ~1,530 | **Repaired to exact 0.00 Ft mismatch** |
-| **Tesseract (`hun+eng`) + DeepSeek (`deepseek-flash`)** | 16 / 21 *(5 vanished)* | **6,364 Ft** *(hallucinated sum)* | 6,364 Ft | `0.00 Ft` *(false zero!)* | **69.6 s** | — | **16,515** | Severe OCR data loss; prices halved/missing; false-zero diff |
-| **Tesseract (`hun+eng`) + Gemini 2.5 Flash** | Partial | `null` | Partial | Crash *(before fix)* | ~10 s | — | — | Gemini refused to hallucinate missing total/prices → exposed `float(None)` bug (now normalized safely) |
+| Pipeline | OCR Time | LLM Time (Pass 1) | Pass 2 Time | Prompt / Output Tokens (Pass 1) | Validation Tokens | Lines Accounted For | Scanned Total | Items Sum | Pass 1 Diff → Final Diff | Outcome |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **Gemini 2.5 Flash (Vision, no validation)** | — | 4.3–15.3 s | — | 1,992 / 1,532 | — | 21 / 21 | 13,135 Ft | 16,933 Ft | `-3,798 Ft` | Accurate reading; 1 multipack math error (`3 × 1,899`) |
+| **Gemini 2.5 Flash (Vision + Validation)** | — | 20.1 s *(incl. 1 retry)* | 11.7 s *(incl. 1 retry)* | 1,992 / 1,517 | 3,057 / 1,958 | 21 / 21 | 13,135 Ft | **13,135 Ft** | **`-3,798 Ft → 0.00 Ft`** | **Repaired to exact 0.00 Ft** (`8,524` total tokens, `31.8 s`) |
+| **Tesseract (`hun+eng`) + DeepSeek** | 5,745 ms | 69.6 s | — | 1,461 / 16,515 | — | 16 / 21 *(5 lost)* | **6,364 Ft** *(synthesized)* | 6,364 Ft | `0.00 Ft` *(false zero!)* | Severe OCR loss; `1 499` → `499`; total obliterated |
+| **Tesseract (`hun+eng`) + Gemini 2.5 Flash** | ~5.7 s | ~10 s | — | — | — | Partial | `null` | Partial | Crashed *(pre-fix)* | Gemini refused to hallucinate `total_amount` → exposed `float(None)` bug (fixed) |
+| **RapidOCR (`PP-OCRv5` Latin + Deskewed 2D Layout) + DeepSeek (no validation)** | **2,709 ms** | 62.5 s | — *(not needed)* | **1,634** / 15,183 | — | **21 / 21** *(19 aggregated rows, 23 units)* | **13,135 Ft** | **13,135 Ft** | **`0.00 Ft`** | **Exact 0.00 Ft on Pass 1 — nailed `3X52G` as `qty=3 × 633 Ft` & preserved both `1,499 Ft` items** |
 
-### 2.2 What Tesseract Actually Produced (Raw Excerpt)
+**Key empirical highlights from the live runs on the exact same phone photo:**
+- **RapidOCR was 2.1× faster than Tesseract on the real photo** (`2,709 ms` vs. `5,745 ms`) while improving line recall from **16/21 (76.2%, with 5 items + total lost)** to **21/21 (100%)**.
+- **2D spatial layout + thousands-space hint completely eliminated the `1 499 → 499` failure:** both `ZEWA D.EU.P. FEH/DCARE 3R` (`1,499 Ft`) and `YOPOKKI SAJTSZOSSZAL 120G` (`1,499 Ft`) were parsed accurately.
+- **Superior multipack handling on Pass 1:** `RapidOCR + DeepSeek` correctly interpreted `TWIST TH. JALAPENO 3X52G` (`1 899 Ft`) per Rule 3 as **`quantity = 3, price_paid = 633.0 Ft`** (`3 × 633 = 1,899 Ft`), achieving **`0.00 Ft` mismatch on Pass 1 without needing Pass 2 validation** (whereas Gemini Vision Pass 1 set `quantity = 3, price_paid = 1,899`, creating a `+3,798 Ft` surplus that required Pass 2 to revert to `1 × 1,899`).
+- **Input token savings vs. Multimodal Vision:** `RapidOCR + DeepSeek` used **1,634 prompt tokens** vs. **1,992** for Gemini Vision Pass 1 (**18% fewer input tokens**) and **5,049** for Gemini Vision + Validation (**67.6% fewer input tokens**). Output tokens remain model-dependent: because `openai/deepseek-flash` is a reasoning model, it spent `15,183` completion tokens (`62.5 s`) vs. `16,515` (`69.6 s`) on noisy Tesseract text—down `1,332` thinking tokens when given clean RapidOCR layout.
+
+### 2.2 Side-by-Side Raw OCR Output on the Same Real SPAR Photo
+
+#### Tesseract (`hun+eng`, `--psm 6`, `5,745 ms`) — Destroyed Lower Half & Total
 
 ```text
 C00 ZEWA D.EU.P.FEH/DCARE IRY. 1 499             <- Real price: 1 499 Ft (split into qty=1, price=499)
@@ -50,7 +59,35 @@ COD CSEMEGEHAGYMA DB M —A                        <- Real price: 349 Ft (price 
 OSSZESKÉGÉEÉLÉÉÉEFTNT I’NF‘QRMACIO ""**Mx**x; k  <- Real total line ("ÖSSZESEN 13 135 Ft") obliterated
 ```
 
-Notably, **DeepSeek was not the primary bottleneck**: given that noisy input, it still reconstructed Hungarian product names remarkably well (e.g., `FOKHAGY . VAJASNBAGETT (É)` → *"Fokhagymás vajas bagett"*, `CO0 SPAR JUIC$¢_LIMON.O,7I ! j 9839,` → *"SPAR citromos gyümölcslé"*, `839 Ft`). However, no text-only LLM can recover 5 items and a total line that never survived the OCR stage.
+#### RapidOCR (`PP-OCRv5` Latin + LAB CLAHE + Deskewed 2D Layout, `2,709 ms`) — All 21 Items + Total Recovered
+
+```text
+  COO ZEWA D.EU.P. FEH/DCARE 3R        1 499
+  COO S-BUDGET PAPIR 2R4T              546
+  BOO FOKHAGY . VAJAS BAGETT (E)          239
+  COO S-BUDGET GYUM. KEVER 450G          749
+  BOO CSOK.RUD TEJKR. TOLT (KF)           139
+  BOO CSOK.RUD TEJKR. TOLT (KE)           139
+  BOO CARTEDOR AFONY . SAJTT140G          399
+  BOO CARTEDOR AFONY. SAJTT140G          399
+  COO SPAR JUICY LIMON.0.71            839
+  EOO DRS GÖNGYOLEG                     50
+  COO VIFON LAU THAI INSTLEV8O          449
+  COO VIFON LAU THAI INSTLEV8O          449
+  COO S-BUDGET HSZ EAERIZS 1KG (osig   605
+  COO YOPOKKI SAJTSZOSSZAL120G        1 499
+  COO BARILLA FUSILLbe50O Got Islorelynoskd 799
+  COO SB DAR. PARADICSOM 400G aslonat obneil  259
+ BOO S-BUD. TOAST KENYER 500G tosolo    369
+ COO SPAR PESTO BAZS. 190G             699
+ COO CSEMEGEHAGYMA DB                  349
+ COO SPAR HAZAI SZERETEM PAR.           761
+ COO TWIST TH. JALAPENO 3X52G        1 899
+SSZESEN:                        13 135 Ft
+BANKKARTYA:                       13 135 Ft
+```
+
+Even where thermal paper creases introduced minor mid-line artifacts (`BARILLA FUSILLbe50O Got Islorelynoskd 799`, `SB DAR. PARADICSOM 400G aslonat obneil  259`), every single item line, right-aligned price, the grand total (`13 135 Ft`), and the payment method (`BANKKARTYA: 13 135 Ft`) survived intact—giving the text-only LLM everything needed for a 100% accurate parse on Pass 1.
 
 ### 2.3 How Second-Pass Validation Fixed Gemini Vision
 
@@ -171,3 +208,4 @@ Recommended metrics (all queryable directly from PostgreSQL `public.receipts` + 
 - **Item Recall & Price Accuracy:** `%` of ground-truth line items recovered with correct post-discount line total.
 - **Validation Recovery Rate:** `%` of Pass 1 mismatches repaired to `0.00` diff on Pass 2 (and `%` rejected by the regression guard).
 - **End-to-End Latency & Token Cost:** `ocr_duration_ms`, `llm_duration_ms`, `validation_duration_ms`, `prompt_tokens + validation_prompt_tokens`, `completion_tokens + validation_completion_tokens`.
+
