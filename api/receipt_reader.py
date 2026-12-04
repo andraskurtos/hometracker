@@ -8,7 +8,7 @@ from PIL import Image, ImageOps
 import litellm
 from litellm import completion
 
-from config import get_model_config, logger
+from config import DEFAULT_OCR_ENGINE, get_model_config, logger
 import ocr
 
 SHARED_EXTRACTION_RULES = """Your task is to accurately extract the purchase data, perform necessary unit conversions, and return it STRICTLY as a JSON object.
@@ -226,7 +226,9 @@ def _build_prompt(ocr_text: str | None = None) -> str:
 
     intro = (
         "You are an expert data parser and mathematician. I am providing you with OCR-extracted text from a Hungarian grocery receipt. "
-        "Note that OCR output may contain minor character recognition typos, spacing issues, or misaligned columns; use context to decipher product names, quantities, and prices accurately."
+        "Horizontal spacing preserves the 2D receipt columns (product names on the left, line prices on the right). "
+        "Be careful with Hungarian thousands separators: a right-aligned price like '1 499' or '13 135' is ONE number (1499 or 13135), NOT quantity 1 at price 499. "
+        "Note that OCR output may still contain minor character recognition typos; use context to decipher product names, quantities, and prices accurately."
     )
     return f"{intro}\n{SHARED_EXTRACTION_RULES}\n\n<ocr_text>\n{ocr_text}\n</ocr_text>"
 
@@ -324,6 +326,7 @@ class ReceiptReader:
         model_config=None,
         multimodal: bool = True,
         validate: bool = False,
+        ocr_engine: str = DEFAULT_OCR_ENGINE,
     ) -> tuple[dict, dict]:
         cfg = model_config if model_config is not None else get_model_config("gemini")
         if cfg is None:
@@ -333,6 +336,7 @@ class ReceiptReader:
 
         ocr_raw_text: str | None = None
         ocr_duration_ms: int | None = None
+        used_ocr_engine: str | None = None
         base64_image: str | None = None
 
         if multimodal:
@@ -351,7 +355,9 @@ class ReceiptReader:
             prompt = _build_prompt(ocr_text=None)
             messages = _build_messages(prompt, base64_image)
         else:
-            ocr_raw_text, ocr_duration_ms = ocr.extract_text(image_file_object)
+            used_ocr_engine = (ocr_engine or DEFAULT_OCR_ENGINE).strip().lower()
+            ocr_raw_text, ocr_duration_ms = ocr.extract_text(image_file_object, engine=used_ocr_engine)
+            logger.info(f"[ocr:{used_ocr_engine}] Extracted {len(ocr_raw_text)} chars in {ocr_duration_ms}ms")
             prompt = _build_prompt(ocr_text=ocr_raw_text)
             messages = _build_messages(prompt, None)
 
@@ -444,6 +450,7 @@ class ReceiptReader:
         parse_meta = {
             "model": cfg["model_name"],
             "multimodal": bool(multimodal),
+            "ocr_engine": used_ocr_engine,
             "ocr_duration_ms": ocr_duration_ms,
             "llm_duration_ms": llm_duration_ms,
             "prompt_tokens": prompt_tokens,

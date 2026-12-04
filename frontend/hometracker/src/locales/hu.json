@@ -170,7 +170,8 @@
       "modelLabel": "Modell",
       "multimodalLabel": "Multimodális",
       "visionHint": "A blokk képét közvetlenül a modellnek küldi el.",
-      "ocrHint": "Először helyi Tesseract OCR-rel kinyeri a szöveget, majd az LLM elemzi.",
+      "ocrHint": "Először a kiválasztott helyi OCR motorral kinyeri a szöveget, majd az LLM elemzi.",
+      "ocrEngineLabel": "OCR motor",
       "validationLabel": "LLM validáció",
       "validationHint": "Ha a tételek összege eltér a végösszegtől, egy második friss LLM-kör megpróbálja megkeresni és kijavítani a hibát.",
       "notConfigured": "(nincs beállítva)"
@@ -184,6 +185,7 @@
       "mode": "Mód",
       "modeMultimodal": "Multimodális (Vision)",
       "modeOcr": "OCR + LLM",
+      "ocrEngine": "OCR motor",
       "ocrTime": "OCR idő",
       "llmTime": "LLM idő",
       "totalTime": "Összes idő",

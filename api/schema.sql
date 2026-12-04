@@ -153,6 +153,7 @@ CREATE TABLE public.receipts (
     payee uuid,
     parse_model character varying(255),
     parse_multimodal boolean,
+    ocr_engine character varying(50),
     ocr_duration_ms integer,
     llm_duration_ms integer,
     prompt_tokens integer,
@@ -435,6 +436,7 @@ ALTER TABLE ONLY public.push_subscriptions
 ALTER TABLE public.receipts
     ADD COLUMN IF NOT EXISTS parse_model character varying(255),
     ADD COLUMN IF NOT EXISTS parse_multimodal boolean,
+    ADD COLUMN IF NOT EXISTS ocr_engine character varying(50),
     ADD COLUMN IF NOT EXISTS ocr_duration_ms integer,
     ADD COLUMN IF NOT EXISTS llm_duration_ms integer,
     ADD COLUMN IF NOT EXISTS prompt_tokens integer,

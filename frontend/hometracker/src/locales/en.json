@@ -164,7 +164,8 @@
       "modelLabel": "Model",
       "multimodalLabel": "Multimodal",
       "visionHint": "Sends the receipt image directly to the model.",
-      "ocrHint": "Extracts text locally with Tesseract OCR first, then parses with the LLM.",
+      "ocrHint": "Extracts text locally with the selected OCR engine first, then parses with the LLM.",
+      "ocrEngineLabel": "OCR Engine",
       "validationLabel": "LLM Validation",
       "validationHint": "If the item sum doesn't match the receipt total, runs a second fresh LLM pass to find and fix the discrepancy.",
       "notConfigured": "(not configured)"
@@ -178,6 +179,7 @@
       "mode": "Mode",
       "modeMultimodal": "Multimodal (Vision)",
       "modeOcr": "OCR + LLM",
+      "ocrEngine": "OCR Engine",
       "ocrTime": "OCR Time",
       "llmTime": "LLM Time",
       "totalTime": "Total Time",

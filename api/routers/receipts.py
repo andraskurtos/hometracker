@@ -5,7 +5,15 @@ from pydantic import BaseModel
 from typing import List, Optional
 from uuid import UUID
 from routers.auth import get_current_user_id
-from config import DB_CONFIG, logger, get_public_models, get_model_config
+from config import (
+    DB_CONFIG,
+    DEFAULT_OCR_ENGINE,
+    logger,
+    get_public_models,
+    get_public_ocr_engines,
+    get_model_config,
+    is_valid_ocr_engine,
+)
 from ocr import EmptyOCRError, MissingOCRLanguageError, OCRError
 from receipt_reader import ReceiptReader as reader
 from routers.push import send_push_to_user, get_user_display_info
@@ -35,10 +43,11 @@ ReceiptItemUpdate.model_rebuild()
 
 @router.get("/models")
 def list_receipt_models(user_id: str = Depends(get_current_user_id)):
-    """Returns server-configured receipt parsing models and capabilities."""
+    """Returns server-configured receipt parsing models and OCR engines."""
     return {
         "status": "success",
         "data": get_public_models(),
+        "ocr_engines": get_public_ocr_engines(),
     }
 
 
@@ -49,6 +58,7 @@ async def parse_receipt(
                         model_id: str = Form("gemini"),
                         multimodal: bool = Form(True),
                         validate_receipt: bool = Form(False, alias="validate"),
+                        ocr_engine: str = Form(DEFAULT_OCR_ENGINE),
                         user_id: str=Depends(get_current_user_id)
                         ):
     
@@ -62,13 +72,16 @@ async def parse_receipt(
         raise HTTPException(status_code=400, detail=f"Model '{model_id}' is not configured on the server.")
     if multimodal and not model_config.get("supports_multimodal", False):
         raise HTTPException(status_code=400, detail=f"Model '{model_id}' does not support multimodal parsing.")
+    normalized_ocr_engine = (ocr_engine or DEFAULT_OCR_ENGINE).strip().lower()
+    if not multimodal and not is_valid_ocr_engine(normalized_ocr_engine):
+        raise HTTPException(status_code=400, detail=f"Unknown OCR engine '{ocr_engine}'.")
 
     conn = None
     cur = None
     try:
         logger.info(
             f"Processing receipt for household {household_id} by user {user_id} "
-            f"(model={model_id}, multimodal={multimodal}, validate={validate_receipt})"
+            f"(model={model_id}, multimodal={multimodal}, ocr_engine={None if multimodal else normalized_ocr_engine}, validate={validate_receipt})"
         )
         # 1. Parse receipt using selected model and mode (multimodal vision or OCR + LLM)
         parsed_data, parse_meta = reader.get_receipt_data(
@@ -76,6 +89,7 @@ async def parse_receipt(
             model_config=model_config,
             multimodal=multimodal,
             validate=validate_receipt,
+            ocr_engine=normalized_ocr_engine,
         )
         logger.info("request processed")
         # 2. Connect to the database
@@ -107,6 +121,7 @@ async def parse_receipt(
                 payee,
                 parse_model,
                 parse_multimodal,
+                ocr_engine,
                 ocr_duration_ms,
                 llm_duration_ms,
                 prompt_tokens,
@@ -122,7 +137,7 @@ async def parse_receipt(
                 validation_final_diff,
                 validation_notes
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING id;
         """, (
             store_id, 
@@ -132,6 +147,7 @@ async def parse_receipt(
             user_id,
             parse_meta["model"],
             parse_meta["multimodal"],
+            parse_meta.get("ocr_engine"),
             parse_meta["ocr_duration_ms"],
             parse_meta["llm_duration_ms"],
             parse_meta["prompt_tokens"],
@@ -281,6 +297,7 @@ def get_household_receipts(household_id: str, user_id: str = Depends(get_current
                 r.payee,
                 r.parse_model,
                 r.parse_multimodal,
+                r.ocr_engine,
                 r.ocr_duration_ms,
                 r.llm_duration_ms,
                 r.prompt_tokens,
@@ -354,6 +371,7 @@ def get_household_receipts(household_id: str, user_id: str = Depends(get_current
                 parse_meta = {
                     "model": receipt["parse_model"],
                     "multimodal": receipt["parse_multimodal"],
+                    "ocr_engine": receipt.get("ocr_engine"),
                     "ocr_duration_ms": receipt["ocr_duration_ms"],
                     "llm_duration_ms": receipt["llm_duration_ms"],
                     "prompt_tokens": receipt["prompt_tokens"],

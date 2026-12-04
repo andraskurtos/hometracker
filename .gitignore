@@ -7,3 +7,6 @@ LLM_MANIFESTO.md
 
 # dev.sh live logs
 .dev-logs/
+
+# Downloaded ONNX OCR models
+api/models/

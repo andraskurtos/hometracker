@@ -36,6 +36,28 @@ ALGORITHM="HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES=60*24*7
 MODEL_NAME = os.environ.get("LLM_MODEL")
 OCR_LANG = (os.environ.get("OCR_LANG") or "hun+eng").strip() or "hun+eng"
+DEFAULT_OCR_ENGINE = (os.environ.get("OCR_ENGINE") or "rapidocr").strip().lower() or "rapidocr"
+
+OCR_ENGINES = (
+    {
+        "id": "rapidocr",
+        "label": "RapidOCR (Neural + Layout)",
+        "is_default": DEFAULT_OCR_ENGINE == "rapidocr",
+    },
+    {
+        "id": "tesseract",
+        "label": "Tesseract (Classic)",
+        "is_default": DEFAULT_OCR_ENGINE == "tesseract",
+    },
+)
+
+
+def is_valid_ocr_engine(engine_id: str) -> bool:
+    return any(engine["id"] == engine_id for engine in OCR_ENGINES)
+
+
+def get_public_ocr_engines() -> list[dict]:
+    return [dict(engine) for engine in OCR_ENGINES]
 
 DEFAULT_GEMINI_MODEL = "gemini/gemini-2.5-flash"
 DEFAULT_DEEPSEEK_MODEL = "deepseek/deepseek-chat"

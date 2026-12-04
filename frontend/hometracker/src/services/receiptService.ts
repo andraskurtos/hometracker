@@ -43,9 +43,21 @@ export interface ReceiptModel {
   is_default: boolean;
 }
 
+export interface OCREngineOption {
+  id: string;
+  label: string;
+  is_default: boolean;
+}
+
+export interface ReceiptModelsConfig {
+  models: ReceiptModel[];
+  ocrEngines: OCREngineOption[];
+}
+
 export interface BackendParseMeta {
   model: string;
   multimodal: boolean;
+  ocr_engine?: string | null;
   ocr_duration_ms: number | null;
   llm_duration_ms: number | null;
   prompt_tokens: number | null;
@@ -106,6 +118,7 @@ export interface UIParseMeta {
   model: string;
   shortModel: string;
   multimodal: boolean;
+  ocrEngine: string | null;
   ocrDurationMs: number | null;
   llmDurationMs: number | null;
   totalDurationMs: number | null;
@@ -128,6 +141,7 @@ export interface UploadReceiptInput {
   modelId: string;
   multimodal: boolean;
   validate?: boolean;
+  ocrEngine?: string;
 }
 
 export interface UIReceipt {
@@ -162,6 +176,7 @@ const mapParseMeta = (meta?: BackendParseMeta | null): UIParseMeta | null => {
     model: meta.model,
     shortModel: formatShortModelName(meta.model),
     multimodal: Boolean(meta.multimodal),
+    ocrEngine: meta.ocr_engine ?? null,
     ocrDurationMs,
     llmDurationMs,
     totalDurationMs,
@@ -253,13 +268,24 @@ export const receiptService = {
     });
   },
 
-  fetchModels: async (): Promise<ReceiptModel[]> => {
+  fetchModelsConfig: async (): Promise<ReceiptModelsConfig> => {
     const response = await fetch(`${API_BASE_URL}/models`, {
       headers: getHeaders(),
     });
     if (!response.ok) throw new Error('Failed to fetch receipt models');
     const json = await response.json();
-    return json.data;
+    return {
+      models: json.data ?? [],
+      ocrEngines: json.ocr_engines ?? [
+        { id: 'rapidocr', label: 'RapidOCR (Neural + Layout)', is_default: true },
+        { id: 'tesseract', label: 'Tesseract (Classic)', is_default: false },
+      ],
+    };
+  },
+
+  fetchModels: async (): Promise<ReceiptModel[]> => {
+    const config = await receiptService.fetchModelsConfig();
+    return config.models;
   },
 
   fetchReceiptDebts: async (receiptId: string): Promise<BackendDebts> => {
@@ -273,7 +299,7 @@ export const receiptService = {
   uploadReceipt: async (
     householdId: string,
     file: File,
-    options?: { modelId?: string; multimodal?: boolean; validate?: boolean }
+    options?: { modelId?: string; multimodal?: boolean; validate?: boolean; ocrEngine?: string }
   ) => {
     const formData = new FormData();
     formData.append('file', file);
@@ -285,6 +311,9 @@ export const receiptService = {
     }
     if (options?.validate !== undefined) {
       formData.append('validate', String(options.validate));
+    }
+    if (options?.ocrEngine !== undefined) {
+      formData.append('ocr_engine', options.ocrEngine);
     }
 
     const token = storageService.getToken();

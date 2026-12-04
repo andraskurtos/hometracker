@@ -38,6 +38,7 @@ services:
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek/deepseek-chat}
       DEEPSEEK_API_BASE: ${DEEPSEEK_API_BASE:-https://api.deepseek.com}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      OCR_ENGINE: ${OCR_ENGINE:-rapidocr}
       OCR_LANG: ${OCR_LANG:-hun+eng}
       UPLOAD_DIR: /app/uploads/avatars
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY}

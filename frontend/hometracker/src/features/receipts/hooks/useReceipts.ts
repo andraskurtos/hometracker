@@ -13,7 +13,7 @@ export const useReceipts = (householdId: string | null) => {
 export const useReceiptModels = () => {
   return useQuery({
     queryKey: queryKeys.receipts.models(),
-    queryFn: () => receiptService.fetchModels(),
+    queryFn: () => receiptService.fetchModelsConfig(),
   });
 };
 
@@ -28,6 +28,7 @@ export const useUploadReceipt = (householdId: string | null) => {
         modelId: input.modelId,
         multimodal: input.multimodal,
         validate: input.validate,
+        ocrEngine: input.ocrEngine,
       });
     },
     onSuccess: () => {

@@ -510,6 +510,21 @@ const ParseDetailsPanel = ({ parseMeta }: { parseMeta: UIParseMeta }) => {
               </div>
             </div>
 
+            {!parseMeta.multimodal && parseMeta.ocrEngine && (
+              <div className="bg-neutral-950/60 rounded-xl p-3 border border-neutral-800/50">
+                <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold mb-1">
+                  {t('groceries.parseMeta.ocrEngine')}
+                </div>
+                <div className="font-semibold text-neutral-200">
+                  {parseMeta.ocrEngine === 'rapidocr'
+                    ? 'RapidOCR (Neural + Layout)'
+                    : parseMeta.ocrEngine === 'tesseract'
+                      ? 'Tesseract (Classic)'
+                      : parseMeta.ocrEngine}
+                </div>
+              </div>
+            )}
+
             {parseMeta.ocrDurationMs !== null && (
               <div className="bg-neutral-950/60 rounded-xl p-3 border border-neutral-800/50">
                 <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold mb-1">
@@ -658,8 +673,11 @@ export default function ReceiptSplitter({ householdId }: ReceiptSplitterProps) {
     isModalOpen,
     selectedFile,
     availableModels,
+    availableOcrEngines,
     selectedModel,
     selectedModelId,
+    selectedOcrEngine,
+    setSelectedOcrEngine,
     isMultimodal,
     setIsMultimodal,
     isValidationEnabled,
@@ -719,7 +737,15 @@ export default function ReceiptSplitter({ householdId }: ReceiptSplitterProps) {
                             icon={receipt.parseMeta.multimodal ? <Eye size={11} /> : <ScanText size={11} />}
                             className="!px-2 !py-0.5 text-[10px] font-bold"
                           >
-                            {receipt.parseMeta.shortModel} · {t(receipt.parseMeta.multimodal ? 'groceries.parseMeta.visionBadge' : 'groceries.parseMeta.ocrBadge')}
+                            {receipt.parseMeta.shortModel} · {
+                              receipt.parseMeta.multimodal
+                                ? t('groceries.parseMeta.visionBadge')
+                                : receipt.parseMeta.ocrEngine === 'rapidocr'
+                                  ? 'RapidOCR'
+                                  : receipt.parseMeta.ocrEngine === 'tesseract'
+                                    ? 'Tesseract'
+                                    : t('groceries.parseMeta.ocrBadge')
+                            }
                           </Badge>
                           {receipt.parseMeta.validationAccepted && (
                             <Badge
@@ -909,6 +935,30 @@ export default function ReceiptSplitter({ householdId }: ReceiptSplitterProps) {
                     {isMultimodal ? t('groceries.upload.visionHint') : t('groceries.upload.ocrHint')}
                   </p>
                 </div>
+
+                {!isMultimodal && (
+                  <div className="flex flex-col gap-1.5 pt-2 border-t border-neutral-800/70">
+                    <label
+                      htmlFor="receipt-ocr-engine-select"
+                      className="text-[10px] font-black uppercase tracking-[0.2em] text-neutral-500"
+                    >
+                      {t('groceries.upload.ocrEngineLabel')}
+                    </label>
+                    <select
+                      id="receipt-ocr-engine-select"
+                      value={selectedOcrEngine}
+                      onChange={(e) => setSelectedOcrEngine(e.target.value)}
+                      disabled={isUploading}
+                      className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2.5 text-sm font-semibold text-neutral-100 focus:outline-none focus:border-emerald-500 transition-colors disabled:opacity-50"
+                    >
+                      {availableOcrEngines.map((engine) => (
+                        <option key={engine.id} value={engine.id}>
+                          {engine.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 <div className="flex flex-col gap-1.5 pt-2 border-t border-neutral-800/70">
                   <div
