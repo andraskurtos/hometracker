@@ -13,7 +13,9 @@ export const useReceiptSplitterLogic = (householdId: string | null) => {
     refetch 
   } = useReceipts(householdId);
 
-  const { data: availableModels = [] } = useReceiptModels();
+  const { data: modelsConfig } = useReceiptModels();
+  const availableModels = modelsConfig?.models ?? [];
+  const availableOcrEngines = modelsConfig?.ocrEngines ?? [];
   
   const { data: members = [] } = useHouseholdMembers(householdId);
   const { data: myHouseholds = [] } = useMyHouseholds(!!householdId);
@@ -32,6 +34,7 @@ export const useReceiptSplitterLogic = (householdId: string | null) => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedModelIdOverride, setSelectedModelIdOverride] = useState<string | null>(null);
   const [isMultimodalOverride, setIsMultimodalOverride] = useState<boolean | null>(null);
+  const [selectedOcrEngineOverride, setSelectedOcrEngineOverride] = useState<string | null>(null);
   const [isValidationEnabled, setIsValidationEnabled] = useState<boolean>(false);
   
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -41,8 +44,14 @@ export const useReceiptSplitterLogic = (householdId: string | null) => {
     availableModels.find(m => m.configured) ??
     availableModels[0];
 
+  const defaultOcrEngine =
+    availableOcrEngines.find(e => e.is_default)?.id ??
+    availableOcrEngines[0]?.id ??
+    'rapidocr';
+
   const selectedModelId = selectedModelIdOverride ?? defaultModel?.id ?? 'gemini';
   const selectedModel = availableModels.find(m => m.id === selectedModelId) ?? defaultModel;
+  const selectedOcrEngine = selectedOcrEngineOverride ?? defaultOcrEngine;
   const isMultimodal =
     selectedModel && !selectedModel.supports_multimodal
       ? false
@@ -52,6 +61,7 @@ export const useReceiptSplitterLogic = (householdId: string | null) => {
     setSelectedFile(null);
     setSelectedModelIdOverride(null);
     setIsMultimodalOverride(null);
+    setSelectedOcrEngineOverride(null);
     setIsValidationEnabled(false);
   };
 
@@ -102,6 +112,7 @@ export const useReceiptSplitterLogic = (householdId: string | null) => {
         modelId: selectedModelId,
         multimodal: isMultimodal,
         validate: isValidationEnabled,
+        ocrEngine: isMultimodal ? undefined : selectedOcrEngine,
       });
       resetUploadSelections();
       setIsModalOpen(false);
@@ -171,8 +182,11 @@ export const useReceiptSplitterLogic = (householdId: string | null) => {
     isModalOpen,
     selectedFile,
     availableModels,
+    availableOcrEngines,
     selectedModel,
     selectedModelId,
+    selectedOcrEngine,
+    setSelectedOcrEngine: setSelectedOcrEngineOverride,
     isMultimodal,
     setIsMultimodal,
     isValidationEnabled,

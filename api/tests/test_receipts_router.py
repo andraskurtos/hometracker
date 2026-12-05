@@ -34,6 +34,19 @@ class TestReceiptsRouter(unittest.TestCase):
         body = resp.json()
         self.assertEqual(body["status"], "success")
         self.assertEqual([m["id"] for m in body["data"]], ["gemini", "deepseek"])
+        self.assertEqual([e["id"] for e in body["ocr_engines"]], ["rapidocr", "tesseract"])
+
+    @patch("routers.receipts.get_model_config", return_value={
+        "id": "deepseek", "model_name": "deepseek/deepseek-chat",
+        "supports_multimodal": False, "configured": True,
+    })
+    def test_parse_rejects_unknown_ocr_engine(self, _mock_cfg):
+        resp = client.post(
+            "/api/receipts/parse?household_id=hh-1",
+            files={"file": ("r.jpg", io.BytesIO(b"fake"), "image/jpeg")},
+            data={"model_id": "deepseek", "multimodal": "false", "ocr_engine": "bogus"},
+        )
+        self.assertEqual(resp.status_code, 400)
 
     @patch("routers.receipts.get_model_config", return_value=None)
     def test_parse_rejects_unknown_model(self, _mock_cfg):
@@ -108,6 +121,7 @@ class TestReceiptsRouter(unittest.TestCase):
         {
             "model": "deepseek/deepseek-chat",
             "multimodal": False,
+            "ocr_engine": "rapidocr",
             "ocr_duration_ms": 700,
             "llm_duration_ms": 1400,
             "prompt_tokens": 900,
@@ -136,14 +150,16 @@ class TestReceiptsRouter(unittest.TestCase):
         resp = client.post(
             "/api/receipts/parse?household_id=hh-1",
             files={"file": ("r.jpg", io.BytesIO(b"fake"), "image/jpeg")},
-            data={"model_id": "deepseek", "multimodal": "false", "validate": "true"},
+            data={"model_id": "deepseek", "multimodal": "false", "validate": "true", "ocr_engine": "rapidocr"},
         )
         self.assertEqual(resp.status_code, 200)
         body = resp.json()
         self.assertEqual(body["parse_meta"]["model"], "deepseek/deepseek-chat")
+        self.assertEqual(body["parse_meta"]["ocr_engine"], "rapidocr")
         self.assertEqual(body["parse_meta"]["ocr_raw_text"], "SPAR 500")
         self.assertTrue(body["parse_meta"]["validation_accepted"])
         self.assertTrue(mock_read.call_args.kwargs["validate"])
+        self.assertEqual(mock_read.call_args.kwargs["ocr_engine"], "rapidocr")
 
         insert_calls = [c.args for c in mock_cur.execute.call_args_list if "INSERT INTO receipts" in c.args[0]]
         self.assertEqual(len(insert_calls), 1)

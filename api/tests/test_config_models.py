@@ -58,6 +58,13 @@ class TestModelRegistry(unittest.TestCase):
     def test_ocr_lang_default(self):
         self.assertEqual(config.OCR_LANG, os.environ.get("OCR_LANG", "hun+eng"))
 
+    def test_ocr_engines_registry(self):
+        engines = config.get_public_ocr_engines()
+        self.assertEqual([e["id"] for e in engines], ["rapidocr", "tesseract"])
+        self.assertTrue(config.is_valid_ocr_engine("rapidocr"))
+        self.assertTrue(config.is_valid_ocr_engine("tesseract"))
+        self.assertFalse(config.is_valid_ocr_engine("unknown_ocr"))
+
 
 if __name__ == "__main__":
     unittest.main()

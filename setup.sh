@@ -154,6 +154,7 @@ gemini_api_base="${GEMINI_API_BASE:-$(env_get GEMINI_API_BASE)}"
 deepseek_model="${DEEPSEEK_MODEL:-$(env_get DEEPSEEK_MODEL)}"; deepseek_model="${deepseek_model:-deepseek/deepseek-chat}"
 deepseek_api_base="${DEEPSEEK_API_BASE:-$(env_get DEEPSEEK_API_BASE)}"; deepseek_api_base="${deepseek_api_base:-https://api.deepseek.com}"
 deepseek_api_key="${DEEPSEEK_API_KEY:-$(env_get DEEPSEEK_API_KEY)}"
+ocr_engine="${OCR_ENGINE:-$(env_get OCR_ENGINE)}"; ocr_engine="${ocr_engine:-rapidocr}"
 ocr_lang="${OCR_LANG:-$(env_get OCR_LANG)}"; ocr_lang="${ocr_lang:-hun+eng}"
 web_port="${WEB_PORT_ARG:-${WEB_PORT:-$(env_get WEB_PORT)}}"; web_port="${web_port:-80}"
 vapid_subject="${VAPID_SUBJECT:-$(env_get VAPID_SUBJECT)}"; vapid_subject="${vapid_subject:-mailto:admin@example.com}"
@@ -276,6 +277,7 @@ DEEPSEEK_API_BASE=$deepseek_api_base
 DEEPSEEK_API_KEY=$deepseek_api_key
 
 # --- OCR ---
+OCR_ENGINE=$ocr_engine
 OCR_LANG=$ocr_lang
 
 # --- Web ---
