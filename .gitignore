@@ -3,7 +3,11 @@
 __pycache__/
 api/__pycache__/
 api/uploads/
+docs/
 LLM_MANIFESTO.md
 
 # dev.sh live logs
 .dev-logs/
+
+# Downloaded ONNX OCR models
+api/models/

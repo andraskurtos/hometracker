@@ -34,6 +34,12 @@ services:
       JWT_KEY: ${JWT_KEY}
       LLM_MODEL: ${LLM_MODEL}
       GEMINI_API_KEY: ${GEMINI_API_KEY}
+      GEMINI_API_BASE: ${GEMINI_API_BASE:-}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek/deepseek-chat}
+      DEEPSEEK_API_BASE: ${DEEPSEEK_API_BASE:-https://api.deepseek.com}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      OCR_ENGINE: ${OCR_ENGINE:-rapidocr}
+      OCR_LANG: ${OCR_LANG:-hun+eng}
       UPLOAD_DIR: /app/uploads/avatars
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY}
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY}

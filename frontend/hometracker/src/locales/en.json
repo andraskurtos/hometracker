@@ -156,10 +156,46 @@
     "noReceipts": "No receipts found. Tap the + to scan one!",
     "noItems": "No items found.",
     "itemizedBreakdown": "Itemized Breakdown",
+    "scannedTotal": "Scanned: {{amount}}",
     "upload": {
       "title": "Receipt Parsing",
       "subtitle": "Upload an image of a receipt to parse it with AI",
-      "selectFile": "Choose your image"
+      "selectFile": "Choose your image",
+      "modelLabel": "Model",
+      "multimodalLabel": "Multimodal",
+      "visionHint": "Sends the receipt image directly to the model.",
+      "ocrHint": "Extracts text locally with the selected OCR engine first, then parses with the LLM.",
+      "ocrEngineLabel": "OCR Engine",
+      "validationLabel": "LLM Validation",
+      "validationHint": "If the item sum doesn't match the receipt total, runs a second fresh LLM pass to find and fix the discrepancy.",
+      "notConfigured": "(not configured)"
+    },
+    "parseMeta": {
+      "visionBadge": "Vision",
+      "ocrBadge": "OCR",
+      "repairedBadge": "Validated",
+      "detailsTitle": "Parse Details",
+      "model": "Model",
+      "mode": "Mode",
+      "modeMultimodal": "Multimodal (Vision)",
+      "modeOcr": "OCR + LLM",
+      "ocrEngine": "OCR Engine",
+      "ocrTime": "OCR Time",
+      "llmTime": "LLM Time",
+      "totalTime": "Total Time",
+      "tokens": "Tokens (in / out)",
+      "validation": "LLM Validation",
+      "validationDisabled": "Disabled",
+      "validationSkipped": "Skipped (exact match)",
+      "validationRepaired": "Repaired",
+      "validationRejected": "Rejected (kept pass 1)",
+      "validationTime": "Validation Time",
+      "validationTokens": "Validation Tokens (in / out)",
+      "validationDiff": "Mismatch (before → after)",
+      "validationNotes": "Validation Notes",
+      "rawOcrText": "Raw OCR Text",
+      "copy": "Copy",
+      "copied": "Copied"
     },
     "headers": {
       "name": "Name",
@@ -195,7 +231,7 @@
       "confirmFailed": "Failed to confirm settlement."
     },
     "warnings": {
-      "parsingMismatch": "AI parsing may have gone wrong. Please try either reparsing or modifying wrong entries. We are {{type}} of {{amount}} {{currency}}",
+      "parsingMismatch": "AI parsing may have gone wrong (scanned total: {{scanned}} {{currency}}, items sum: {{itemsSum}} {{currency}}). We are {{type}} of {{amount}} {{currency}}. Please try reparsing or editing the wrong entries.",
       "missing": "missing",
       "surplus": "in surplus",
       "itemLocked": "This item is locked because a settlement has already been initiated or confirmed. You cannot re-split or modify it."

@@ -1,6 +1,6 @@
-import { ChevronDown, Plus, Upload, X, FileImage, Percent, Hash, Check, Trash2, AlertCircle, Pencil, CreditCard } from 'lucide-react';
+import { ChevronDown, Plus, Upload, X, FileImage, Percent, Hash, Check, Trash2, AlertCircle, Pencil, CreditCard, Copy, Cpu, Eye, ScanText, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { type UIItem } from '@/services/receiptService';
+import { type UIItem, type UIParseMeta } from '@/services/receiptService';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Checkbox } from '@/components/ui/Checkbox';
@@ -443,6 +443,218 @@ const ItemRow = ({
   );
 };
 
+// --- SUB-COMPONENT: PARSE DETAILS PANEL ---
+const ParseDetailsPanel = ({ parseMeta }: { parseMeta: UIParseMeta }) => {
+  const { t } = useTranslation();
+  const [isOpen, setIsOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    if (!parseMeta.ocrRawText) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(parseMeta.ocrRawText);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = parseMeta.ocrRawText;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      console.error('Failed to copy OCR text:', err);
+    }
+  };
+
+  return (
+    <div className="mb-8 rounded-2xl border border-neutral-800/80 bg-neutral-900/40 overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setIsOpen(prev => !prev)}
+        className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-neutral-800/30 transition-colors"
+      >
+        <div className="flex items-center gap-2 text-neutral-400">
+          <Cpu size={14} className="text-emerald-400" />
+          <span className="text-[10px] font-black uppercase tracking-[0.2em]">
+            {t('groceries.parseMeta.detailsTitle')}
+          </span>
+        </div>
+        <ChevronDown
+          size={16}
+          className={`text-neutral-500 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+        />
+      </button>
+
+      {isOpen && (
+        <div className="px-4 pb-4 pt-2 border-t border-neutral-800/60 flex flex-col gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+            <div className="bg-neutral-950/60 rounded-xl p-3 border border-neutral-800/50">
+              <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold mb-1">
+                {t('groceries.parseMeta.model')}
+              </div>
+              <div className="font-mono text-neutral-200 break-all">{parseMeta.model}</div>
+            </div>
+
+            <div className="bg-neutral-950/60 rounded-xl p-3 border border-neutral-800/50">
+              <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold mb-1">
+                {t('groceries.parseMeta.mode')}
+              </div>
+              <div className="font-semibold text-neutral-200">
+                {parseMeta.multimodal ? t('groceries.parseMeta.modeMultimodal') : t('groceries.parseMeta.modeOcr')}
+              </div>
+            </div>
+
+            {!parseMeta.multimodal && parseMeta.ocrEngine && (
+              <div className="bg-neutral-950/60 rounded-xl p-3 border border-neutral-800/50">
+                <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold mb-1">
+                  {t('groceries.parseMeta.ocrEngine')}
+                </div>
+                <div className="font-semibold text-neutral-200">
+                  {parseMeta.ocrEngine === 'rapidocr'
+                    ? 'RapidOCR (Neural + Layout)'
+                    : parseMeta.ocrEngine === 'tesseract'
+                      ? 'Tesseract (Classic)'
+                      : parseMeta.ocrEngine}
+                </div>
+              </div>
+            )}
+
+            {parseMeta.ocrDurationMs !== null && (
+              <div className="bg-neutral-950/60 rounded-xl p-3 border border-neutral-800/50">
+                <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold mb-1">
+                  {t('groceries.parseMeta.ocrTime')}
+                </div>
+                <div className="font-mono text-neutral-200">{parseMeta.ocrDurationMs.toLocaleString()} ms</div>
+              </div>
+            )}
+
+            {parseMeta.llmDurationMs !== null && (
+              <div className="bg-neutral-950/60 rounded-xl p-3 border border-neutral-800/50">
+                <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold mb-1">
+                  {t('groceries.parseMeta.llmTime')}
+                </div>
+                <div className="font-mono text-neutral-200">{parseMeta.llmDurationMs.toLocaleString()} ms</div>
+              </div>
+            )}
+
+            {parseMeta.totalDurationMs !== null && (
+              <div className="bg-neutral-950/60 rounded-xl p-3 border border-neutral-800/50">
+                <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold mb-1">
+                  {t('groceries.parseMeta.totalTime')}
+                </div>
+                <div className="font-mono text-emerald-400 font-bold">{parseMeta.totalDurationMs.toLocaleString()} ms</div>
+              </div>
+            )}
+
+            {(parseMeta.promptTokens !== null || parseMeta.completionTokens !== null) && (
+              <div className="bg-neutral-950/60 rounded-xl p-3 border border-neutral-800/50">
+                <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold mb-1">
+                  {t('groceries.parseMeta.tokens')}
+                </div>
+                <div className="font-mono text-neutral-200">
+                  {parseMeta.promptTokens?.toLocaleString() ?? '-'} / {parseMeta.completionTokens?.toLocaleString() ?? '-'}
+                </div>
+              </div>
+            )}
+
+            {parseMeta.validationEnabled !== null && (
+              <div className="bg-neutral-950/60 rounded-xl p-3 border border-neutral-800/50">
+                <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold mb-1">
+                  {t('groceries.parseMeta.validation')}
+                </div>
+                <div className={`font-semibold ${
+                  parseMeta.validationAccepted
+                    ? 'text-emerald-400'
+                    : parseMeta.validationRan
+                      ? 'text-amber-400'
+                      : 'text-neutral-300'
+                }`}>
+                  {!parseMeta.validationEnabled
+                    ? t('groceries.parseMeta.validationDisabled')
+                    : !parseMeta.validationRan
+                      ? t('groceries.parseMeta.validationSkipped')
+                      : parseMeta.validationAccepted
+                        ? t('groceries.parseMeta.validationRepaired')
+                        : t('groceries.parseMeta.validationRejected')}
+                </div>
+              </div>
+            )}
+
+            {parseMeta.validationRan && parseMeta.validationDurationMs !== null && (
+              <div className="bg-neutral-950/60 rounded-xl p-3 border border-neutral-800/50">
+                <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold mb-1">
+                  {t('groceries.parseMeta.validationTime')}
+                </div>
+                <div className="font-mono text-neutral-200">{parseMeta.validationDurationMs.toLocaleString()} ms</div>
+              </div>
+            )}
+
+            {parseMeta.validationRan && (parseMeta.validationPromptTokens !== null || parseMeta.validationCompletionTokens !== null) && (
+              <div className="bg-neutral-950/60 rounded-xl p-3 border border-neutral-800/50">
+                <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold mb-1">
+                  {t('groceries.parseMeta.validationTokens')}
+                </div>
+                <div className="font-mono text-neutral-200">
+                  {parseMeta.validationPromptTokens?.toLocaleString() ?? '-'} / {parseMeta.validationCompletionTokens?.toLocaleString() ?? '-'}
+                </div>
+              </div>
+            )}
+
+            {parseMeta.validationRan && parseMeta.validationInitialDiff !== null && parseMeta.validationFinalDiff !== null && (
+              <div className="bg-neutral-950/60 rounded-xl p-3 border border-neutral-800/50">
+                <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold mb-1">
+                  {t('groceries.parseMeta.validationDiff')}
+                </div>
+                <div className="font-mono text-neutral-200">
+                  {parseMeta.validationInitialDiff.toLocaleString()} → {parseMeta.validationFinalDiff.toLocaleString()}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {parseMeta.validationNotes && (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold">
+                {t('groceries.parseMeta.validationNotes')}
+              </span>
+              <p className="rounded-xl bg-neutral-950/80 border border-neutral-800/80 p-3 text-xs text-neutral-300 leading-relaxed">
+                {parseMeta.validationNotes}
+              </p>
+            </div>
+          )}
+
+          {parseMeta.ocrRawText && (
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold">
+                  {t('groceries.parseMeta.rawOcrText')}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-semibold transition-colors"
+                >
+                  {copied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                  {copied ? t('groceries.parseMeta.copied') : t('groceries.parseMeta.copy')}
+                </button>
+              </div>
+              <pre className="max-h-60 overflow-auto whitespace-pre-wrap rounded-xl bg-neutral-950 border border-neutral-800/80 p-3 text-xs font-mono text-neutral-300 leading-relaxed">
+                {parseMeta.ocrRawText}
+              </pre>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
 // --- MAIN COMPONENT ---
 export default function ReceiptSplitter({ householdId }: ReceiptSplitterProps) {
   const logic = useReceiptSplitterLogic(householdId);
@@ -460,6 +672,17 @@ export default function ReceiptSplitter({ householdId }: ReceiptSplitterProps) {
     setActiveSplitId,
     isModalOpen,
     selectedFile,
+    availableModels,
+    availableOcrEngines,
+    selectedModel,
+    selectedModelId,
+    selectedOcrEngine,
+    setSelectedOcrEngine,
+    isMultimodal,
+    setIsMultimodal,
+    isValidationEnabled,
+    setIsValidationEnabled,
+    handleModelChange,
     fileInputRef,
     openUploadModal,
     closeUploadModal,
@@ -505,7 +728,37 @@ export default function ReceiptSplitter({ householdId }: ReceiptSplitterProps) {
                   <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-400 group-hover:scale-110 transition-transform"><FileImage size={24} /></div>
                   <div>
                     <h3 className="font-bold text-neutral-100">{receipt.storeName}</h3>
-                    <p className="text-sm text-neutral-500">{receipt.date}</p>
+                    <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                      <p className="text-sm text-neutral-500">{receipt.date}</p>
+                      {receipt.parseMeta && (
+                        <>
+                          <Badge
+                            variant={receipt.parseMeta.multimodal ? 'emerald' : 'purple'}
+                            icon={receipt.parseMeta.multimodal ? <Eye size={11} /> : <ScanText size={11} />}
+                            className="!px-2 !py-0.5 text-[10px] font-bold"
+                          >
+                            {receipt.parseMeta.shortModel} · {
+                              receipt.parseMeta.multimodal
+                                ? t('groceries.parseMeta.visionBadge')
+                                : receipt.parseMeta.ocrEngine === 'rapidocr'
+                                  ? 'RapidOCR'
+                                  : receipt.parseMeta.ocrEngine === 'tesseract'
+                                    ? 'Tesseract'
+                                    : t('groceries.parseMeta.ocrBadge')
+                            }
+                          </Badge>
+                          {receipt.parseMeta.validationAccepted && (
+                            <Badge
+                              variant="blue"
+                              icon={<ShieldCheck size={11} />}
+                              className="!px-2 !py-0.5 text-[10px] font-bold"
+                            >
+                              {t('groceries.parseMeta.repairedBadge')}
+                            </Badge>
+                          )}
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
                 <div className="flex items-center gap-2 md:gap-4">
@@ -522,7 +775,12 @@ export default function ReceiptSplitter({ householdId }: ReceiptSplitterProps) {
                       <Trash2 size={18} />
                     </button>
                   )}
-                  <p className="text-xl font-black text-emerald-400">{receipt.totalAmount.toLocaleString()}</p>
+                  <div className="text-right">
+                    <p className="text-xl font-black text-emerald-400">{receipt.totalAmount.toLocaleString()}</p>
+                    <p className={`text-[11px] font-medium ${Math.abs(receipt.scannedTotal - receipt.totalAmount) > 0.01 ? 'text-amber-400/90' : 'text-neutral-500'}`}>
+                      {t('groceries.scannedTotal', { amount: receipt.scannedTotal.toLocaleString() })}
+                    </p>
+                  </div>
                   <ChevronDown className={`text-neutral-600 transition-transform duration-300 ${expandedIds.has(receipt.id) && !closingReceiptIds.has(receipt.id) ? 'rotate-180' : ''}`} size={24} />
                 </div>
               </div>
@@ -539,9 +797,10 @@ export default function ReceiptSplitter({ householdId }: ReceiptSplitterProps) {
                       onConfirmSettlement={handleConfirmSettlement}
                     />
 
+                    {receipt.parseMeta && <ParseDetailsPanel parseMeta={receipt.parseMeta} />}
+
                     {(() => {
-                      const sumOfItems = receipt.items.reduce((sum: number, item: any) => sum + (item.qty * item.price), 0);
-                      const diff = receipt.totalAmount - sumOfItems;
+                      const diff = receipt.scannedTotal - receipt.totalAmount;
                       if (Math.abs(diff) > 0.01) {
                         const type = diff > 0 ? t('groceries.warnings.missing') : t('groceries.warnings.surplus');
                         return (
@@ -551,6 +810,8 @@ export default function ReceiptSplitter({ householdId }: ReceiptSplitterProps) {
                               {t('groceries.warnings.parsingMismatch', { 
                                 type, 
                                 amount: Math.abs(diff).toLocaleString(), 
+                                scanned: receipt.scannedTotal.toLocaleString(),
+                                itemsSum: receipt.totalAmount.toLocaleString(),
                                 currency: currentHousehold?.base_currency || 'HUF' 
                               })}
                             </p>
@@ -600,7 +861,7 @@ export default function ReceiptSplitter({ householdId }: ReceiptSplitterProps) {
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-neutral-950/80 backdrop-blur-sm" onClick={closeUploadModal} />
-          <Card className="w-full max-w-md relative animate-in zoom-in-95 duration-200" padding="p-8">
+          <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto relative animate-in zoom-in-95 duration-200" padding="p-8">
             <button onClick={closeUploadModal} className="absolute top-4 right-4 p-2 text-neutral-500 hover:text-neutral-200 transition-colors"><X size={20} /></button>
             <div className="flex flex-col items-center text-center gap-6">
               <div className="w-20 h-20 rounded-3xl bg-emerald-500/10 flex items-center justify-center text-emerald-400">
@@ -629,9 +890,103 @@ export default function ReceiptSplitter({ householdId }: ReceiptSplitterProps) {
                 )}
               </div>
 
+              <div className="w-full bg-neutral-950/60 border border-neutral-800 rounded-2xl p-4 text-left flex flex-col gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="receipt-model-select"
+                    className="text-[10px] font-black uppercase tracking-[0.2em] text-neutral-500"
+                  >
+                    {t('groceries.upload.modelLabel')}
+                  </label>
+                  <select
+                    id="receipt-model-select"
+                    value={selectedModelId}
+                    onChange={(e) => handleModelChange(e.target.value)}
+                    disabled={isUploading || availableModels.length === 0}
+                    className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2.5 text-sm font-semibold text-neutral-100 focus:outline-none focus:border-emerald-500 transition-colors disabled:opacity-50"
+                  >
+                    {availableModels.map((model) => (
+                      <option key={model.id} value={model.id} disabled={!model.configured}>
+                        {model.label} ({model.model_name}){!model.configured ? ` ${t('groceries.upload.notConfigured')}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <div
+                    onClick={() => {
+                      if (selectedModel?.supports_multimodal && !isUploading) {
+                        setIsMultimodal(prev => !prev);
+                      }
+                    }}
+                    className={`flex items-center gap-3 ${selectedModel?.supports_multimodal && !isUploading ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+                  >
+                    <Checkbox
+                      checked={isMultimodal}
+                      disabled={!selectedModel?.supports_multimodal || isUploading}
+                      onChange={() => setIsMultimodal(prev => !prev)}
+                    />
+                    <span className={`text-sm font-bold ${selectedModel?.supports_multimodal ? 'text-neutral-200' : 'text-neutral-500'}`}>
+                      {t('groceries.upload.multimodalLabel')}
+                    </span>
+                  </div>
+                  <p className="text-xs text-neutral-500 leading-relaxed pl-9">
+                    {isMultimodal ? t('groceries.upload.visionHint') : t('groceries.upload.ocrHint')}
+                  </p>
+                </div>
+
+                {!isMultimodal && (
+                  <div className="flex flex-col gap-1.5 pt-2 border-t border-neutral-800/70">
+                    <label
+                      htmlFor="receipt-ocr-engine-select"
+                      className="text-[10px] font-black uppercase tracking-[0.2em] text-neutral-500"
+                    >
+                      {t('groceries.upload.ocrEngineLabel')}
+                    </label>
+                    <select
+                      id="receipt-ocr-engine-select"
+                      value={selectedOcrEngine}
+                      onChange={(e) => setSelectedOcrEngine(e.target.value)}
+                      disabled={isUploading}
+                      className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2.5 text-sm font-semibold text-neutral-100 focus:outline-none focus:border-emerald-500 transition-colors disabled:opacity-50"
+                    >
+                      {availableOcrEngines.map((engine) => (
+                        <option key={engine.id} value={engine.id}>
+                          {engine.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-1.5 pt-2 border-t border-neutral-800/70">
+                  <div
+                    onClick={() => {
+                      if (!isUploading) {
+                        setIsValidationEnabled(prev => !prev);
+                      }
+                    }}
+                    className={`flex items-center gap-3 ${!isUploading ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+                  >
+                    <Checkbox
+                      checked={isValidationEnabled}
+                      disabled={isUploading}
+                      onChange={() => setIsValidationEnabled(prev => !prev)}
+                    />
+                    <span className="text-sm font-bold text-neutral-200">
+                      {t('groceries.upload.validationLabel')}
+                    </span>
+                  </div>
+                  <p className="text-xs text-neutral-500 leading-relaxed pl-9">
+                    {t('groceries.upload.validationHint')}
+                  </p>
+                </div>
+              </div>
+
               <div className="flex gap-3 w-full">
                 <Button variant="neutral" className="flex-1" onClick={closeUploadModal} disabled={isUploading}>{t('common.cancel')}</Button>
-                <Button variant="primary" className="flex-1" onClick={handleUpload} disabled={!selectedFile || isUploading} isLoading={isUploading}>{isUploading ? t('groceries.modal.analyzing') : t('common.upload')}</Button>
+                <Button variant="primary" className="flex-1" onClick={handleUpload} disabled={!selectedFile || isUploading || (selectedModel !== undefined && !selectedModel.configured)} isLoading={isUploading}>{isUploading ? t('groceries.modal.analyzing') : t('common.upload')}</Button>
               </div>
             </div>
           </Card>

@@ -1,11 +1,20 @@
-from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
+from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException
 import psycopg2
 from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel
 from typing import List, Optional
 from uuid import UUID
 from routers.auth import get_current_user_id
-from config import DB_CONFIG, logger
+from config import (
+    DB_CONFIG,
+    DEFAULT_OCR_ENGINE,
+    logger,
+    get_public_models,
+    get_public_ocr_engines,
+    get_model_config,
+    is_valid_ocr_engine,
+)
+from ocr import EmptyOCRError, MissingOCRLanguageError, OCRError
 from receipt_reader import ReceiptReader as reader
 from routers.push import send_push_to_user, get_user_display_info
 
@@ -32,22 +41,56 @@ class ReceiptItemUpdate(BaseModel):
 
 ReceiptItemUpdate.model_rebuild()
 
+@router.get("/models")
+def list_receipt_models(user_id: str = Depends(get_current_user_id)):
+    """Returns server-configured receipt parsing models and OCR engines."""
+    return {
+        "status": "success",
+        "data": get_public_models(),
+        "ocr_engines": get_public_ocr_engines(),
+    }
+
+
 @router.post("/parse")
 async def parse_receipt(
                         household_id: str,
                         file: UploadFile = File(...),
+                        model_id: str = Form("gemini"),
+                        multimodal: bool = Form(True),
+                        validate_receipt: bool = Form(False, alias="validate"),
+                        ocr_engine: str = Form(DEFAULT_OCR_ENGINE),
                         user_id: str=Depends(get_current_user_id)
                         ):
     
-    if not file.content_type.startswith("image/"):
+    if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="File must be an image.")
+
+    model_config = get_model_config(model_id)
+    if model_config is None:
+        raise HTTPException(status_code=400, detail=f"Unknown model '{model_id}'.")
+    if not model_config.get("configured", False):
+        raise HTTPException(status_code=400, detail=f"Model '{model_id}' is not configured on the server.")
+    if multimodal and not model_config.get("supports_multimodal", False):
+        raise HTTPException(status_code=400, detail=f"Model '{model_id}' does not support multimodal parsing.")
+    normalized_ocr_engine = (ocr_engine or DEFAULT_OCR_ENGINE).strip().lower()
+    if not multimodal and not is_valid_ocr_engine(normalized_ocr_engine):
+        raise HTTPException(status_code=400, detail=f"Unknown OCR engine '{ocr_engine}'.")
 
     conn = None
     cur = None
     try:
-        logger.info(f"Processing receipt for household {household_id} by user {user_id}")
-        # 1. Get the JSON from Gemini
-        parsed_data = reader.get_receipt_data(file.file)
+        logger.info(
+            f"Processing receipt for household {household_id} by user {user_id} "
+            f"(model={model_id}, multimodal={multimodal}, ocr_engine={None if multimodal else normalized_ocr_engine}, validate={validate_receipt})"
+        )
+        # 1. Parse receipt using selected model and mode (multimodal vision or OCR + LLM)
+        parsed_data, parse_meta = reader.get_receipt_data(
+            file.file,
+            model_config=model_config,
+            multimodal=multimodal,
+            validate=validate_receipt,
+            ocr_engine=normalized_ocr_engine,
+        )
         logger.info("request processed")
         # 2. Connect to the database
         conn = psycopg2.connect(**DB_CONFIG)
@@ -70,15 +113,55 @@ async def parse_receipt(
 
         # Step B: INSERT RECEIPT
         cur.execute("""
-            INSERT INTO receipts (store_id, total, payment_method, household_id, payee)
-            VALUES (%s, %s, %s, %s, %s)
+            INSERT INTO receipts (
+                store_id,
+                total,
+                payment_method,
+                household_id,
+                payee,
+                parse_model,
+                parse_multimodal,
+                ocr_engine,
+                ocr_duration_ms,
+                llm_duration_ms,
+                prompt_tokens,
+                completion_tokens,
+                ocr_raw_text,
+                validation_enabled,
+                validation_ran,
+                validation_accepted,
+                validation_duration_ms,
+                validation_prompt_tokens,
+                validation_completion_tokens,
+                validation_initial_diff,
+                validation_final_diff,
+                validation_notes
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING id;
         """, (
             store_id, 
             parsed_data["receipt"]["total_amount"], 
             parsed_data["receipt"]["payment_method"],
             household_id,
-            user_id
+            user_id,
+            parse_meta["model"],
+            parse_meta["multimodal"],
+            parse_meta.get("ocr_engine"),
+            parse_meta["ocr_duration_ms"],
+            parse_meta["llm_duration_ms"],
+            parse_meta["prompt_tokens"],
+            parse_meta["completion_tokens"],
+            parse_meta["ocr_raw_text"],
+            parse_meta.get("validation_enabled"),
+            parse_meta.get("validation_ran"),
+            parse_meta.get("validation_accepted"),
+            parse_meta.get("validation_duration_ms"),
+            parse_meta.get("validation_prompt_tokens"),
+            parse_meta.get("validation_completion_tokens"),
+            parse_meta.get("validation_initial_diff"),
+            parse_meta.get("validation_final_diff"),
+            parse_meta.get("validation_notes"),
         ))
         receipt_id = cur.fetchone()[0]
 
@@ -112,7 +195,7 @@ async def parse_receipt(
             receipt_item_id = cur.fetchone()[0]
             
             # Initial owner is the payee with 100% of the amount
-            total_item_price = round(item["quantity"] * item["price_paid"], 2)
+            total_item_price = round(float(item["quantity"]) * float(item["price_paid"]), 2)
             cur.execute("""
                             INSERT INTO item_owners (receipt_item_id, user_id, amount)
                             VALUES (%s, %s, %s);
@@ -155,13 +238,33 @@ async def parse_receipt(
         return {
             "status": "success",
             "message": f"Saved receipt {receipt_id} to household {household_id}",
-            "data": parsed_data
+            "data": parsed_data,
+            "parse_meta": parse_meta,
         }
 
+    except HTTPException:
+        if conn:
+            conn.rollback()
+        raise
+    except EmptyOCRError as e:
+        if conn:
+            conn.rollback()
+        logger.warning(f"Empty OCR output: {e}")
+        raise HTTPException(status_code=422, detail=str(e))
+    except MissingOCRLanguageError as e:
+        if conn:
+            conn.rollback()
+        logger.error(f"Missing OCR language pack: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+    except OCRError as e:
+        if conn:
+            conn.rollback()
+        logger.error(f"OCR error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
     except Exception as e:
         if conn:
             conn.rollback()
-            logger.error(f"Error parsing receipt: {e}")
+        logger.error(f"Error parsing receipt: {e}")
         raise HTTPException(status_code=500, detail=str(e))
     finally:
         if conn:
@@ -192,6 +295,23 @@ def get_household_receipts(household_id: str, user_id: str = Depends(get_current
                 r.payment_method, 
                 r.created_at,
                 r.payee,
+                r.parse_model,
+                r.parse_multimodal,
+                r.ocr_engine,
+                r.ocr_duration_ms,
+                r.llm_duration_ms,
+                r.prompt_tokens,
+                r.completion_tokens,
+                r.ocr_raw_text,
+                r.validation_enabled,
+                r.validation_ran,
+                r.validation_accepted,
+                r.validation_duration_ms,
+                r.validation_prompt_tokens,
+                r.validation_completion_tokens,
+                r.validation_initial_diff,
+                r.validation_final_diff,
+                r.validation_notes,
                 s.name as store_name
             FROM receipts r
             JOIN stores s ON r.store_id = s.id
@@ -246,6 +366,35 @@ def get_household_receipts(household_id: str, user_id: str = Depends(get_current
         final_output = []
         for receipt in receipts_data:
             r_id = receipt["receipt_id"]
+            parse_meta = None
+            if receipt["parse_model"] is not None:
+                parse_meta = {
+                    "model": receipt["parse_model"],
+                    "multimodal": receipt["parse_multimodal"],
+                    "ocr_engine": receipt.get("ocr_engine"),
+                    "ocr_duration_ms": receipt["ocr_duration_ms"],
+                    "llm_duration_ms": receipt["llm_duration_ms"],
+                    "prompt_tokens": receipt["prompt_tokens"],
+                    "completion_tokens": receipt["completion_tokens"],
+                    "ocr_raw_text": receipt["ocr_raw_text"],
+                    "validation_enabled": receipt.get("validation_enabled"),
+                    "validation_ran": receipt.get("validation_ran"),
+                    "validation_accepted": receipt.get("validation_accepted"),
+                    "validation_duration_ms": receipt.get("validation_duration_ms"),
+                    "validation_prompt_tokens": receipt.get("validation_prompt_tokens"),
+                    "validation_completion_tokens": receipt.get("validation_completion_tokens"),
+                    "validation_initial_diff": (
+                        float(receipt["validation_initial_diff"])
+                        if receipt.get("validation_initial_diff") is not None
+                        else None
+                    ),
+                    "validation_final_diff": (
+                        float(receipt["validation_final_diff"])
+                        if receipt.get("validation_final_diff") is not None
+                        else None
+                    ),
+                    "validation_notes": receipt.get("validation_notes"),
+                }
             final_output.append({
                 "id": r_id,
                 "store": {"name": receipt["store_name"]},
@@ -253,6 +402,7 @@ def get_household_receipts(household_id: str, user_id: str = Depends(get_current
                 "payment_method": receipt["payment_method"],
                 "created_at": receipt["created_at"].isoformat(),
                 "payee": receipt["payee"],
+                "parse_meta": parse_meta,
                 "items": items_by_receipt.get(r_id, [])
             })
 
@@ -504,11 +654,8 @@ def update_receipt_item(
             if cur.fetchone()['count'] == 1:
                 cur.execute("UPDATE item_owners SET amount = %s WHERE receipt_item_id = %s", (new_total, receipt_item_id))
 
-        # 7. Update receipt total if item total changed
-        if abs(new_total - old_total) > 0.01:
-            diff = new_total - old_total
-            cur.execute("UPDATE receipts SET total = total + %s WHERE id = %s", (diff, receipt_id))
-
+        # Keep receipts.total immutable as the original scanned total so editing
+        # misparsed item prices/quantities resolves the scanned-vs-items mismatch.
         conn.commit()
         return {"status": "success", "message": "Receipt item updated successfully"}
 
@@ -653,7 +800,7 @@ def delete_receipt(
         ri_ids = [row['id'] for row in cur.fetchall()]
         
         if ri_ids:
-            cur.execute("DELETE FROM item_owners WHERE receipt_item_id = ANY(%s)", (ri_ids,))
+            cur.execute("DELETE FROM item_owners WHERE receipt_item_id = ANY(%s::uuid[])", (ri_ids,))
             cur.execute("DELETE FROM receipt_items WHERE receipt_id = %s", (receipt_id,))
             
         cur.execute("DELETE FROM receipts WHERE id = %s", (receipt_id,))
